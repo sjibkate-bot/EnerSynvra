@@ -152,6 +152,9 @@ def duplicates(gstin: str | None = None, phone: str | None = None, email: str | 
 # ---- leads ----------------------------------------------------------------------------------------
 
 class LeadIn(BaseModel):
+    kind: Literal["solar", "water", "panels"] = "solar"
+    capacity_kld: Decimal | None = Field(default=None, gt=0, le=100000)
+    panel_count: int | None = Field(default=None, gt=0, le=10000)
     customer_type: Literal["business", "individual"] = "business"
     company_name: str = Field(min_length=2, max_length=200)  # the company, or the person's full name
     property_type: Literal["independent_house", "villa", "apartment", "farmhouse", "other"] | None = None
@@ -193,6 +196,13 @@ class LeadIn(BaseModel):
             self.property_type = None
         if not self.phone and not self.email:
             raise ValueError("Add a phone number or an email address so the lead can be contacted.")
+        # The energy profile sizes a solar plant only; other enquiries carry their own size.
+        if self.kind != "solar":
+            self.tariff_category = self.monthly_bill_inr = self.sanctioned_load_kva = self.roof_area_sqm = None
+        if self.kind != "water":
+            self.capacity_kld = None
+        if self.kind != "panels":
+            self.panel_count = None
         return self
 
     @field_validator("phone")
@@ -228,7 +238,8 @@ class LeadIn(BaseModel):
 def _lead_json(s: Session, r: Any) -> dict[str, Any]:
     m = r._mapping
     return {
-        "id": str(m["id"]), "customer_type": m["customer_type"], "property_type": m["property_type"],
+        "id": str(m["id"]), "kind": m["kind"], "kind_label": LEAD_KINDS[m["kind"]], "capacity_kld": _d(m["capacity_kld"]),
+        "panel_count": m["panel_count"], "customer_type": m["customer_type"], "property_type": m["property_type"],
         "property_label": PROPERTY_TYPES.get(m["property_type"] or "", None),
         "company_name": m["company_name"], "contact_name": m["contact_name"],
         "designation": m["designation"], "phone": m["phone"], "email": m["email"], "gstin": m["gstin"],
@@ -244,7 +255,8 @@ def _lead_json(s: Session, r: Any) -> dict[str, Any]:
     }
 
 
-LEAD_COLS = ("id, customer_type, property_type, company_name, contact_name, designation, phone, email, gstin, city, state, industry, source, "
+LEAD_KINDS = {"solar": "Solar", "water": "Water treatment", "panels": "Control panels"}
+LEAD_COLS = ("id, kind, capacity_kld, panel_count, customer_type, property_type, company_name, contact_name, designation, phone, email, gstin, city, state, industry, source, "
              "tariff_category, monthly_bill_inr, sanctioned_load_kva, roof_area_sqm, estimated_kwp, notes, owner, "
              "status, disqualify_reason, opportunity_id, created_by, created_at, last_contacted_at, next_follow_up_on")
 
@@ -272,11 +284,11 @@ def create_lead(body: LeadIn, user: Principal = Depends(EDIT), s: Session = Depe
     _check_source(s, body.source)
     est = sizing.estimate(body.monthly_bill_inr, body.sanctioned_load_kva, body.roof_area_sqm, body.tariff_category)
     new_id: UUID = s.execute(text(
-        "INSERT INTO leads (tenant_id, customer_type, property_type, company_name, contact_name, designation, phone, email, gstin, "
+        "INSERT INTO leads (tenant_id, kind, capacity_kld, panel_count, customer_type, property_type, company_name, contact_name, designation, phone, email, gstin, "
         "city, state, industry, source, tariff_category, monthly_bill_inr, sanctioned_load_kva, roof_area_sqm, estimated_kwp, notes, "
-        "owner, created_by) VALUES (current_setting('app.tenant_id')::uuid, :ctype, :ptype, :company, :contact, :desig, :phone, "
+        "owner, created_by) VALUES (current_setting('app.tenant_id')::uuid, :kind, :kld, :panels, :ctype, :ptype, :company, :contact, :desig, :phone, "
         ":email, :gstin, :city, :state, :industry, :source, :tariff, :bill, :load, :roof, :kwp, :notes, :owner, :by) RETURNING id"),
-        {"ctype": body.customer_type, "ptype": body.property_type, "company": body.company_name, "contact": body.contact_name, "desig": body.designation, "phone": body.phone,
+        {"kind": body.kind, "kld": body.capacity_kld, "panels": body.panel_count, "ctype": body.customer_type, "ptype": body.property_type, "company": body.company_name, "contact": body.contact_name, "desig": body.designation, "phone": body.phone,
          "email": body.email, "gstin": body.gstin, "city": body.city, "state": body.state, "industry": body.industry,
          "source": body.source, "tariff": body.tariff_category, "bill": body.monthly_bill_inr, "load": body.sanctioned_load_kva,
          "roof": body.roof_area_sqm, "kwp": est.kwp, "notes": body.notes, "owner": body.owner, "by": user.email}).scalar_one()
@@ -284,6 +296,7 @@ def create_lead(body: LeadIn, user: Principal = Depends(EDIT), s: Session = Depe
 
 
 LEAD_FIELD_LABELS = {
+    "kind": "Enquiry for", "capacity_kld": "Capacity (KLD)", "panel_count": "Panels",
     "customer_type": "Customer type", "property_type": "Property", "company_name": "Name", "contact_name": "Contact", "designation": "Designation", "phone": "Phone", "email": "Email",
     "gstin": "GSTIN", "city": "City", "state": "State", "industry": "Industry", "source": "Source",
     "tariff_category": "Connection", "monthly_bill_inr": "Monthly bill", "sanctioned_load_kva": "Sanctioned load",
@@ -330,7 +343,7 @@ def update_lead(lead_id: UUID, body: LeadIn, user: Principal = Depends(EDIT),
         return _lead_json(s, lead)
     est = sizing.estimate(body.monthly_bill_inr, body.sanctioned_load_kva, body.roof_area_sqm, body.tariff_category)
     s.execute(text(
-        "UPDATE leads SET customer_type = :customer_type, property_type = :property_type, company_name = :company_name, contact_name = :contact_name, designation = :designation, phone = :phone, "
+        "UPDATE leads SET kind = :kind, capacity_kld = :capacity_kld, panel_count = :panel_count, customer_type = :customer_type, property_type = :property_type, company_name = :company_name, contact_name = :contact_name, designation = :designation, phone = :phone, "
         "email = :email, gstin = :gstin, city = :city, state = :state, industry = :industry, source = :source, "
         "tariff_category = :tariff_category, monthly_bill_inr = :monthly_bill_inr, sanctioned_load_kva = :sanctioned_load_kva, "
         "roof_area_sqm = :roof_area_sqm, estimated_kwp = :kwp, owner = :owner, notes = :notes, updated_at = now() WHERE id = :id"),

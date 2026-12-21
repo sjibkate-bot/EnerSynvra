@@ -144,3 +144,25 @@ def test_materials_from_a_template_and_consents(client):
     assert add.status_code == 201 and len(add.json()["items"]) == 5
     if client.get("/api/projects", headers=sales).status_code == 200:
         assert client.post(url, headers=sales, json={"consent_type": "other"}).status_code == 403
+
+
+def test_enquiry_type_from_the_first_contact(client):
+    sales = login(client, "sales@iniksa.com")
+    base = {**LEAD, "company_name": "Kolhapur Foundry Cluster", "phone": "+91 98220 77310", "email": "ops@kfc-cluster.example"}
+    # A water enquiry keeps its KLD and drops the solar energy profile.
+    r = client.post("/api/crm/leads", headers=sales, json={**base, "kind": "water", "capacity_kld": "75", "panel_count": 4})
+    assert r.status_code == 201, r.text
+    w = r.json()
+    assert (w["kind"], w["kind_label"], w["capacity_kld"], w["panel_count"]) == ("water", "Water treatment", "75.00", None)
+    assert w["estimated_kwp"] is None and w["monthly_bill_inr"] is None and w["tariff_category"] is None
+    # Changing it to control panels is logged and keeps only the panel count.
+    upd = client.put(f"/api/crm/leads/{w['id']}", headers=sales, json={**base, "kind": "panels", "panel_count": 8, "capacity_kld": "75"}).json()
+    assert (upd["kind"], upd["capacity_kld"], upd["panel_count"]) == ("panels", None, 8)
+    assert client.post("/api/crm/leads", headers=sales, json={**base, "company_name": "X Panels", "kind": "panels", "panel_count": 0}).status_code == 422
+    # A solar enquiry is as before.
+    s = client.post("/api/crm/leads", headers=sales, json={**base, "company_name": "Kolhapur Solar Buyer", "phone": "+91 98220 77311",
+                                                            "email": "buy@kolsolar.example"}).json()
+    assert s["kind"] == "solar" and Decimal(s["estimated_kwp"]) > 0 and s["capacity_kld"] is None
+    # The demo has a water and a panels enquiry waiting.
+    kinds = {l["company_name"]: l["kind"] for l in client.get("/api/crm/leads", headers=sales).json()}
+    assert kinds.get("Ratnagiri Seafood Exports") == "water" and kinds.get("Shirdi Agro Pumps") == "panels"

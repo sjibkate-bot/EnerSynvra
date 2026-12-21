@@ -26,7 +26,7 @@ export default function LeadCapture() {
       method: "POST",
       body: JSON.stringify({ monthly_bill_inr: energy.b, sanctioned_load_kva: energy.l, roof_area_sqm: energy.r, tariff_category: energy.t || null }),
     }),
-    enabled: Boolean(energy.b || energy.l || energy.r),
+    enabled: f.kind === "solar" && Boolean(energy.b || energy.l || energy.r),
   });
 
   // Live duplicate check on identity fields.
@@ -95,6 +95,14 @@ export default function LeadCapture() {
         </div>
 
         <aside className="capture-side">
+          {f.kind !== "solar" ? (
+            <section className="panel side-card">
+              <h2>{f.kind === "water" ? "Water treatment enquiry" : "Control panel enquiry"}</h2>
+              <p className="muted">{f.kind === "water"
+                ? "Note what is to be treated (sewage, effluent from which process, or raw water for RO) and any Pollution Control Board deadline. The design is sized from the customer's water analysis after qualifying."
+                : "Note the panel type, ratings and quantity. The design starts from a panel template after qualifying."}</p>
+            </section>
+          ) : (
           <section className="panel side-card" aria-live="polite">
             <h2>Indicative system size</h2>
             {!canEstimate && <p className="muted">Enter the monthly bill, sanctioned load or roof area to see an estimate.</p>}
@@ -119,6 +127,7 @@ export default function LeadCapture() {
               </>
             )}
           </section>
+          )}
 
           <section className="panel side-card" aria-live="polite">
             <h2>Possible duplicates</h2>

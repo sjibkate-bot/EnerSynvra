@@ -3,6 +3,7 @@ import type { CrmMeta, Lead } from "../lib/crm";
 
 /** Lead form values, as strings while being edited. */
 export type LeadForm = {
+  kind: "solar" | "water" | "panels"; capacity_kld: string; panel_count: string;
   customer_type: "business" | "individual";
   company_name: string; property_type: string; contact_name: string; designation: string; phone: string; email: string;
   gstin: string; city: string; state: string; industry: string; source: string; tariff_category: string;
@@ -12,6 +13,7 @@ export type LeadForm = {
 export type LeadErrors = Partial<Record<keyof LeadForm, string>>;
 
 export const EMPTY_LEAD: LeadForm = {
+  kind: "solar", capacity_kld: "", panel_count: "",
   customer_type: "business", company_name: "", property_type: "", contact_name: "", designation: "", phone: "", email: "",
   gstin: "", city: "", state: "Maharashtra", industry: "", source: "website", tariff_category: "HT", monthly_bill_inr: "",
   sanctioned_load_kva: "", roof_area_sqm: "", owner: "", notes: "",
@@ -45,16 +47,19 @@ export function validateLead(f: LeadForm): LeadErrors {
   if (f.phone.trim() && phone.length < 10) e.phone = "Enter a 10-digit mobile or landline number.";
   if (f.email.trim() && !EMAIL.test(f.email.trim())) e.email = "Enter an email address like name@example.com.";
   if (f.gstin.trim() && !GSTIN.test(f.gstin.trim().toUpperCase())) e.gstin = "A GSTIN has 15 characters, for example 27AAACS4821K1Z2.";
-  for (const k of ["monthly_bill_inr", "sanctioned_load_kva", "roof_area_sqm"] as const) {
+  const sized = f.kind === "solar" ? (["monthly_bill_inr", "sanctioned_load_kva", "roof_area_sqm"] as const) : f.kind === "water" ? (["capacity_kld"] as const) : [];
+  for (const k of sized) {
     const v = num(f[k]);
     if (v !== null && (Number.isNaN(Number(v)) || Number(v) < 0)) e[k] = "Enter a number, or leave it blank.";
   }
+  const pc = num(f.panel_count);
+  if (f.kind === "panels" && pc !== null && !/^[1-9]\d*$/.test(pc)) e.panel_count = "Enter a whole number of panels, or leave it blank.";
   return e;
 }
 
 /** Move keyboard focus to the first field that needs fixing. */
 export function focusFirstError(errors: LeadErrors) {
-  const order: (keyof LeadForm)[] = ["company_name", "property_type", "industry", "gstin", "city", "state", "contact_name", "phone",
+  const order: (keyof LeadForm)[] = ["capacity_kld", "panel_count", "company_name", "property_type", "industry", "gstin", "city", "state", "contact_name", "phone",
     "email", "monthly_bill_inr", "sanctioned_load_kva", "roof_area_sqm", "source", "owner"];
   const first = order.find((k) => errors[k]);
   if (first) document.getElementById(`lf-${first}`)?.focus();
@@ -63,6 +68,7 @@ export function focusFirstError(errors: LeadErrors) {
 export function leadToForm(l: Lead): LeadForm {
   const n = (v: string | null) => (v === null ? "" : String(Number(v)));
   return {
+    kind: l.kind ?? "solar", capacity_kld: n(l.capacity_kld), panel_count: l.panel_count ? String(l.panel_count) : "",
     customer_type: l.customer_type, company_name: l.company_name, property_type: l.property_type ?? "",
     contact_name: l.customer_type === "individual" ? "" : l.contact_name, designation: l.designation ?? "", phone: l.phone ?? "",
     email: l.email ?? "", gstin: l.gstin ?? "", city: l.city, state: l.state, industry: l.customer_type === "individual" ? "" : l.industry,
@@ -83,6 +89,8 @@ export function leadBody(f: LeadForm) {
     phone: f.phone || null, email: f.email || null, gstin: f.gstin.trim().toUpperCase() || null,
     tariff_category: f.tariff_category || null, monthly_bill_inr: num(f.monthly_bill_inr),
     sanctioned_load_kva: num(f.sanctioned_load_kva), roof_area_sqm: num(f.roof_area_sqm),
+    capacity_kld: f.kind === "water" ? num(f.capacity_kld) : null,
+    panel_count: f.kind === "panels" && num(f.panel_count) ? Number(num(f.panel_count)) : null,
   };
 }
 
@@ -106,6 +114,32 @@ export function LeadFields({ f, setF, meta, errors = {}, autoFocus = false }: {
 
   return (
     <>
+      <fieldset className="panel form-section">
+        <legend>Enquiry</legend>
+        <div className="form-grid">
+          <Field label="Enquiry for" group wide>
+            <div className="segmented" role="radiogroup" aria-label="Enquiry for">
+              {([["solar", "Solar"], ["water", "Water treatment"], ["panels", "Control panels"]] as const).map(([k, label]) => (
+                <label key={k} className={f.kind === k ? "on" : ""}>
+                  <input type="radio" name="kind" value={k} checked={f.kind === k} onChange={() => setF((p) => ({ ...p, kind: k }))} />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </Field>
+          {f.kind === "water" && (
+            <Field label="Capacity (KLD)" error={errors.capacity_kld} k="capacity_kld" hint="Kilolitres a day to treat, if the customer knows it.">
+              <input {...input("capacity_kld")} inputMode="decimal" placeholder="60" />
+            </Field>
+          )}
+          {f.kind === "panels" && (
+            <Field label="Number of panels" error={errors.panel_count} k="panel_count" hint="If the customer has said; describe the panels in the notes.">
+              <input {...input("panel_count")} inputMode="numeric" placeholder="12" />
+            </Field>
+          )}
+        </div>
+      </fieldset>
+
       <fieldset className="panel form-section">
         <legend>Customer</legend>
         <div className="form-grid">
@@ -167,7 +201,7 @@ export function LeadFields({ f, setF, meta, errors = {}, autoFocus = false }: {
         <p className="form-note">Phone or email: at least one is required.</p>
       </fieldset>
 
-      <fieldset className="panel form-section">
+      {f.kind === "solar" && <fieldset className="panel form-section">
         <legend>Energy profile</legend>
         <div className="form-grid">
           <Field label="Connection" group>
@@ -190,7 +224,7 @@ export function LeadFields({ f, setF, meta, errors = {}, autoFocus = false }: {
             <input {...input("roof_area_sqm")} inputMode="numeric" placeholder={individual ? "60" : "3,800"} />
           </Field>
         </div>
-      </fieldset>
+      </fieldset>}
 
       <fieldset className="panel form-section">
         <legend>Source and ownership</legend>

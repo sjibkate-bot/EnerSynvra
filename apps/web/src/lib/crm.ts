@@ -20,6 +20,10 @@ export type ContactChannel = "call" | "visit" | "meeting" | "whatsapp" | "email"
 
 export type Lead = {
   id: string;
+  kind: "solar" | "water" | "panels";
+  kind_label: string;
+  capacity_kld: string | null;
+  panel_count: number | null;
   customer_type: "business" | "individual";
   property_type: string | null;
   property_label: string | null;
@@ -162,6 +166,12 @@ export const statusLabel: Record<Lead["status"], string> = {
   qualified: "Qualified",
   disqualified: "Disqualified",
 };
+
+/** What a lead asks for, as people say it: estimated kWp, KLD, or a number of panels. */
+export const leadSize = (l: { kind?: string; estimated_kwp: string | null; capacity_kld?: string | null; panel_count?: number | null }) =>
+  l.kind === "water" ? (l.capacity_kld ? `${Number(l.capacity_kld).toLocaleString("en-IN")} KLD` : null)
+    : l.kind === "panels" ? (l.panel_count ? `${l.panel_count} panel${l.panel_count === 1 ? "" : "s"}` : null)
+    : l.estimated_kwp ? `${Number(l.estimated_kwp).toLocaleString("en-IN", { maximumFractionDigits: 2 })} kWp` : null;
 
 /** An opportunity's size as people talk about it: kWp for solar, KLD for water treatment. */
 export const oppCapacity = (o: { kind?: string; capacity_kwp: string; capacity_kld?: string | null }) =>

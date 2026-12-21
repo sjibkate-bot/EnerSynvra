@@ -7,7 +7,7 @@ import { ViewSwitch, useView } from "../../components/ViewSwitch";
 import { Dialog } from "../../components/Dialog";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
-import { Duplicate, KIND_OPTIONS, Lead, statusLabel, useMeta } from "../../lib/crm";
+import { Duplicate, KIND_OPTIONS, Lead, leadSize, statusLabel, useMeta } from "../../lib/crm";
 import { ago, followUp, inrCompact, kwp } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 import { CrmHeader } from "./CrmTabs";
@@ -43,12 +43,14 @@ export default function Leads() {
   if (leads.error || !leads.data) return <LoadError message={(leads.error as Error)?.message ?? ""} />;
 
   const counts = Object.fromEntries(FILTERS.map((x) => [x.key, leads.data.filter((l) => x.statuses.includes(l.status)).length]));
-  const openKwp = leads.data.filter((l) => ["new", "contacted"].includes(l.status)).reduce((s, l) => s + Number(l.estimated_kwp ?? 0), 0);
+  const openLeads = leads.data.filter((l) => ["new", "contacted"].includes(l.status));
+  const openKwp = openLeads.filter((l) => l.kind === "solar").reduce((s, l) => s + Number(l.estimated_kwp ?? 0), 0);
+  const openOther = openLeads.filter((l) => l.kind !== "solar").length;
 
   return (
     <div className={view === "board" ? "page page-wide" : "page"}>
       <CrmHeader title="Customer acquisition"
-                 summary={`${counts.open} open leads, about ${kwp(openKwp)} of estimated capacity waiting to be qualified.`} />
+                 summary={`${counts.open} open leads waiting to be qualified: about ${kwp(openKwp)} of solar${openOther ? `, and ${openOther} for water treatment or control panels` : ""}.`} />
 
       {notice && <div className="notice" role="status"><CheckIcon />{notice}<button className="link-btn" onClick={() => setNotice(null)}>Dismiss</button></div>}
 
@@ -93,7 +95,7 @@ export default function Leads() {
                     </td>
                     <td>{l.customer_type === "individual" ? l.property_label : l.industry}<span className="sub">{l.city}, {l.state}{l.tariff_category ? ` · ${l.tariff_category}` : ""}</span></td>
                     <td>{l.source_label}</td>
-                    <td className="r">{l.estimated_kwp ? kwp(l.estimated_kwp) : "–"}</td>
+                    <td className="r">{leadSize(l) ?? "–"}{l.kind !== "solar" && <span className="sub">{l.kind_label}</span>}</td>
                     <td>{l.owner}</td>
                     <td className="nowrap">{ago(l.created_at)}</td>
                     <td>
@@ -178,7 +180,7 @@ function LeadBoard({ leads, canEdit, onContact, onQualify, onDisqualify, onShowA
           const all = leads.filter((l) => l.status === c.key);
           const closed = c.key === "qualified" || c.key === "disqualified";
           const cards = closed ? all.slice(0, CLOSED_SHOWN) : all;
-          const est = all.reduce((s, l) => s + Number(l.estimated_kwp ?? 0), 0);
+          const est = all.filter((l) => l.kind === "solar").reduce((s, l) => s + Number(l.estimated_kwp ?? 0), 0);
           const dropState = dragging ? (accepts(c.key) ? (over === c.key ? " drop" : " can-drop") : " no-drop") : "";
           return (
             <section key={c.key} role="listitem" aria-label={c.label} className={`column${closed ? " column-closed" : ""}${dropState}`}
@@ -186,7 +188,7 @@ function LeadBoard({ leads, canEdit, onContact, onQualify, onDisqualify, onShowA
                      onDragLeave={() => setOver(null)} onDrop={onDrop(c.key)}>
               <header className="column-head">
                 <h2>{c.label} <span className="count">{all.length}</span></h2>
-                <div className="column-value">{est ? `about ${kwp(est)}` : "\u00a0"}</div>
+                <div className="column-value">{est ? `about ${kwp(est)} of solar` : "\u00a0"}</div>
               </header>
               <div className="cards">
                 {cards.map((l) => {
@@ -197,10 +199,10 @@ function LeadBoard({ leads, canEdit, onContact, onQualify, onDisqualify, onShowA
                              onDragEnd={() => { setDragging(null); setOver(null); }}>
                       <Link to={`/app/crm/leads/${l.id}`} className="card-open">
                         <span className="card-customer">{l.company_name}</span>
-                        <span className="card-title">{l.customer_type === "individual" ? l.property_label : l.industry} · {l.city}</span>
+                        <span className="card-title">{l.kind !== "solar" && <>{l.kind_label} · </>}{l.customer_type === "individual" ? l.property_label : l.industry} · {l.city}</span>
                       </Link>
                       <div className="card-figures">
-                        <span className="card-value">{l.estimated_kwp ? kwp(l.estimated_kwp) : "Size unknown"}</span>
+                        <span className="card-value">{leadSize(l) ?? "Size unknown"}</span>
                         <span>{l.source_label}</span>
                       </div>
                       <div className="card-meta">
@@ -249,10 +251,11 @@ export function ContactStatus({ lead }: { lead: Lead }) {
 export function QualifyDialog({ lead, onClose, onDone }: { lead: Lead; onClose: () => void; onDone: (msg: string) => void }) {
   const meta = useMeta();
   const qc = useQueryClient();
-  const [title, setTitle] = useState(lead.customer_type === "individual" ? `${lead.property_label ?? "Home"} rooftop solar` : "Rooftop solar");
+  const [title, setTitle] = useState(lead.kind === "water" ? "Effluent treatment plant" : lead.kind === "panels" ? "Control panels"
+    : lead.customer_type === "individual" ? `${lead.property_label ?? "Home"} rooftop solar` : "Rooftop solar");
   const [capacity, setCapacity] = useState(lead.estimated_kwp ? String(Number(lead.estimated_kwp)) : "");
-  const [kind, setKind] = useState("solar");
-  const [kld, setKld] = useState("");
+  const [kind, setKind] = useState<string>(lead.kind ?? "solar");
+  const [kld, setKld] = useState(lead.capacity_kld ? String(Number(lead.capacity_kld)) : "");
   const [value, setValue] = useState("");
   const [close, setClose] = useState("");
   const [owner, setOwner] = useState(lead.owner);

@@ -127,6 +127,20 @@ def seed_water(s: Session, today: dt.date | None = None) -> None:
          "applied_on": (T0 - dt.timedelta(days=20)).isoformat()},
     ]:
         consents.save(s, "PRJ-007", None, c, PROJECTS)
+
+    # Enquiries that are not for solar, captured as such from the first call.
+    for kind, kld, panels, name, contact, phone, city, industry, note, days in [
+        ("water", "60", None, "Ratnagiri Seafood Exports", "Prakash Sawant", "98220 61734", "Ratnagiri", "Seafood",
+         "MPCB notice on effluent; needs an ETP before the CTO renewal.", 2),
+        ("panels", None, 12, "Shirdi Agro Pumps", "Nilesh Gaikwad", "98507 22418", "Ahilyanagar", "Other",
+         "Twelve DOL pump starter panels with PLC for a lift irrigation scheme.", 4),
+    ]:
+        s.execute(text(
+            "INSERT INTO leads (tenant_id, kind, capacity_kld, panel_count, customer_type, company_name, contact_name, phone, city, state, "
+            "industry, source, notes, owner, created_by, created_at) VALUES (:t, :k, :kld, :pc, 'business', :n, :c, :ph, :city, "
+            "'Maharashtra', :ind, 'website', :note, 'Ananya Kulkarni', 'sales@iniksa.com', now() - make_interval(days => :d))"),
+            {"t": tid, "k": kind, "kld": kld, "pc": panels, "n": name, "c": contact, "ph": phone, "city": city, "ind": industry,
+             "note": note, "d": days})
     del plan_template
 
 

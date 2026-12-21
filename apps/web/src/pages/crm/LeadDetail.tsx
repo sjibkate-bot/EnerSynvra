@@ -8,7 +8,7 @@ import { RecordActivity } from "../../components/RecordActivity";
 import { RecordFiles } from "../../components/RecordFiles";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
-import { Lead, statusLabel, useMeta } from "../../lib/crm";
+import { Lead, statusLabel, useMeta, leadSize } from "../../lib/crm";
 import { ago, date, followUp, inr, kwp } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 import { DisqualifyDialog, QualifyDialog } from "./Leads";
@@ -108,11 +108,14 @@ export default function LeadDetail() {
                 <dl className="facts facts-3">
                   {l.customer_type === "business" && <Fact k="Contact" v={`${l.contact_name}${l.designation ? `, ${l.designation}` : ""}`} />}
                   {l.customer_type === "individual" && <Fact k="Property" v={l.property_label} />}
+                  <Fact k="Enquiry for" v={l.kind_label} />
                   <Fact k="Phone" v={l.phone} />
                   <Fact k="Email" v={l.email} />
                   <Fact k="GSTIN" v={l.gstin} />
                   <Fact k="Owner" v={l.owner} />
                   <Fact k="Created by" v={l.created_by} />
+                  {l.kind === "water" && <Fact k="Capacity" v={leadSize(l)} />}
+                  {l.kind === "panels" && <Fact k="Panels" v={leadSize(l)} />}
                   <Fact k="Connection" v={l.tariff_category} />
                   <Fact k="Monthly bill" v={l.monthly_bill_inr && inr(l.monthly_bill_inr)} />
                   <Fact k="Sanctioned load" v={l.sanctioned_load_kva && `${Number(l.sanctioned_load_kva).toLocaleString("en-IN")} kVA`} />
