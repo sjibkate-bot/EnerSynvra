@@ -500,8 +500,9 @@ def _used(s: Session, code: str, exclude_order: Any = None) -> dict[str, dict[st
 def materials(s: Session, code: str, exclude_order: Any = None) -> list[dict[str, Any]]:
     used = _used(s, code, exclude_order)
     rows = s.execute(text(
-        "SELECT m.*, r.number AS request_number, po.number AS order_number FROM project_materials m "
-        "LEFT JOIN material_requests r ON r.id = m.request_id LEFT JOIN purchase_orders po ON po.id = m.order_id "
+        "SELECT m.*, r.number AS request_number, po.number AS order_number, co.number AS change_number, rv.number AS revised_number "
+        "FROM project_materials m LEFT JOIN material_requests r ON r.id = m.request_id LEFT JOIN purchase_orders po ON po.id = m.order_id "
+        "LEFT JOIN change_orders co ON co.id = m.change_order_id LEFT JOIN change_orders rv ON rv.id = m.revised_by "
         "WHERE m.project_code = :c ORDER BY m.seq"), {"c": code}).all()
     received: dict[str, Decimal] = {}
     for g in s.execute(text("SELECT l->>'material_id' AS mid, (l->>'accepted')::numeric AS q FROM goods_receipts g, "
@@ -517,6 +518,8 @@ def materials(s: Session, code: str, exclude_order: Any = None) -> list[dict[str
                     "budget": _money(r.qty * r.budget_rate), "source": r.source, "request_number": r.request_number,
                     "request_id": str(r.request_id) if r.request_id else None,
                     "order_id": str(r.order_id) if r.order_id else None, "order_number": r.order_number,
+                    "change_id": str(r.change_order_id or r.revised_by) if (r.change_order_id or r.revised_by) else None,
+                    "change_number": r.change_number or r.revised_number, "revised": r.revised_by is not None,
                     "ordered": _qty(u["ordered"]), "in_progress": _qty(u["in_progress"]), "left": _qty(max(left, Decimal(0))),
                     "ordered_value": _money(u["ordered_value"]), "received": _qty(received.get(str(r.id), Decimal(0))),
                     "ordered_at_budget": _money(u["ordered"] * r.budget_rate), "in_progress_value": _money(u["in_progress_value"]),

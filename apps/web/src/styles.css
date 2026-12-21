@@ -1556,3 +1556,20 @@ fieldset.choice-list legend { padding: 0; margin-bottom: 4px; }
 .serial-pick legend { padding: 0; margin-bottom: 2px; }
 .serial-pick label { display: inline-flex; gap: 6px; align-items: center; font-size: var(--t-s); font-variant-numeric: tabular-nums; }
 .serial-list { word-break: break-word; }
+
+/* Change orders */
+.co-materials { margin-top: 18px; display: grid; gap: 10px; }
+.co-materials .vd-section { margin: 8px 0 0; }
+.co-materials .field-hint { margin: 0; }
+.co-materials select { max-width: 100%; }
+table.data tr.row-removed td { color: var(--slate); }
+table.data tr.row-removed td:first-child { text-decoration: line-through; text-decoration-color: var(--slate); }
+.applied { margin-top: 12px; }
+.applied .minor { font-size: var(--t-s); font-weight: 600; margin: 0 0 4px; }
+.pre-wrap { white-space: pre-wrap; }
+.callout.bad { border-color: var(--critical); }
+
+/* Project documents */
+.doc-title { font-weight: 600; text-align: left; }
+.doc-earlier { margin: 6px 0 0; padding-left: 18px; font-size: var(--t-s); }
+.doc-related li { font-size: var(--t-s); }

@@ -16,7 +16,7 @@ export function RecordFiles({ entity, id, canEdit }: { entity: EntityType; id: s
   // Only the kinds of file that belong on this record (vendor documents are not offered on a lead, and the other way round).
   const cats = { data: allCats.data?.filter((c) => !c.for || c.for.includes(entity)) };
   const list = useQuery({ queryKey: key, queryFn: () => api<Attachment[]>(`/api/records/${entity}/${id}/attachments`) });
-  const [category, setCategory] = useState(entity === "survey" || entity === "goods_receipt" ? "site_photo" : entity === "vendor" ? "other" : "electricity_bill");
+  const [category, setCategory] = useState(entity === "survey" || entity === "goods_receipt" ? "site_photo" : entity === "vendor" ? "other" : entity === "change_order" ? "customer_approval" : "electricity_bill");
   const [pending, setPending] = useState<Pending[]>([]);
   const [over, setOver] = useState(false);
   const [viewing, setViewing] = useState<Attachment | null>(null);

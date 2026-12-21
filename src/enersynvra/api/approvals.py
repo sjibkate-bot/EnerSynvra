@@ -63,9 +63,11 @@ def inbox(ctx: UserContext = Depends(user_context), s: Session = Depends(tenant_
     buying = procurement.waiting_for(s, me)
     from ..supply import stores
     held = stores.waiting_for(s, me)
+    from ..execution import changes as change_orders
+    co = change_orders.waiting_for(s, me)
     return {"duties": [{"duty": d, "label": ap.DUTIES[d], "acting_as": a} for d, a in mine.items()],
-            "quotes": quotes, "changes": changes, "plans": plan_list, "orders": buying["orders"], "requests": buying["requests"], "held_bills": held,
-            "count": len(quotes) + len(changes) + len(plan_list) + len(buying["orders"]) + len(buying["requests"]) + len(held)}
+            "quotes": quotes, "changes": changes, "plans": plan_list, "orders": buying["orders"], "requests": buying["requests"], "held_bills": held, "change_orders": co,
+            "count": len(co) + len(quotes) + len(changes) + len(plan_list) + len(buying["orders"]) + len(buying["requests"]) + len(held)}
 
 
 @router.get("/changes/{cid}")

@@ -33,8 +33,8 @@ export type Money = {
 };
 export type Material = {
   id: string; seq: number; item_code: string | null; name: string; category: Category; category_label: string; unit: string;
-  qty: string; budget_rate: string; budget: string; source: "bom" | "request" | "order"; request_number: string | null;
-  order_id?: string | null; order_number?: string | null;
+  qty: string; budget_rate: string; budget: string; source: "bom" | "request" | "order" | "change"; request_number: string | null;
+  order_id?: string | null; order_number?: string | null; change_id?: string | null; change_number?: string | null; revised?: boolean;
   ordered: string; in_progress: string; left: string; ordered_value: string; received: string; ordered_at_budget: string; price_difference: string; in_progress_value: string;
   request_id?: string | null;
 };

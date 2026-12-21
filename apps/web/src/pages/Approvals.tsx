@@ -19,6 +19,7 @@ export default function Approvals() {
   const orders = q.data.orders ?? [];
   const requests = q.data.requests ?? [];
   const heldBills = q.data.held_bills ?? [];
+  const changeOrders = q.data.change_orders ?? [];
   const roleLine = duties.length
     ? `You approve as ${duties.map((d) => d.label + (d.acting_as === "delegate" ? " (standing in)" : "")).join(" and ")}.`
     : "You do not hold an approval duty. An administrator assigns them in Settings.";
@@ -53,6 +54,30 @@ export default function Approvals() {
           )}
         </div>
       </section>
+
+      {changeOrders.length > 0 && (
+        <section className="panel" aria-labelledby="ap-co">
+          <div className="panel-head"><h2 id="ap-co">Change orders waiting for you</h2><span className="aside">{changeOrders.length}</span></div>
+          <div className="panel-body">
+            <ul className="inbox">
+              {changeOrders.map((x) => (
+                <li key={x.id}>
+                  <div>
+                    <Link to={`/app/projects/${x.project}/changes/${x.id}`}><strong>{x.number}: {x.title}</strong></Link> on {x.project}
+                    <div className="muted">{x.kind_label}{Number(x.contract_change) ? ` · contract ${Number(x.contract_change) > 0 ? "+" : "−"}${inrCompact(Math.abs(Number(x.contract_change)))}` : ""}
+                      {x.cost_change !== null && Number(x.cost_change) ? ` · budget ${Number(x.cost_change) > 0 ? "+" : "−"}${inrCompact(Math.abs(Number(x.cost_change)))}` : ""}
+                      {" "}· from {x.submitted_by}{x.submitted_at && <>, {ago(x.submitted_at)}</>}</div>
+                  </div>
+                  <div className="inbox-act">
+                    <span className="pill pill-warning">Your step: {x.duty}{x.acting_as === "delegate" ? " (standing in)" : ""}</span>
+                    <Link className="btn btn-small btn-primary" to={`/app/projects/${x.project}/changes/${x.id}`}>Review</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
 
       {orders.length > 0 && (
         <section className="panel" aria-labelledby="ap-o">

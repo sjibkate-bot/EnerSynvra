@@ -24,11 +24,13 @@ from ..platform.access import MODULE_LABELS, allows
 from .deps import UserContext, require_access, signed_in, tenant_db, user_context
 
 router = APIRouter(prefix="/api", tags=["records"])
-Entity = Literal["lead", "opportunity", "survey", "vendor", "goods_receipt"]
+Entity = Literal["lead", "opportunity", "survey", "vendor", "goods_receipt", "change_order", "project"]
 # Which module's access governs a record's comments and files.
-ENTITY_MODULE = {"lead": "acquisition", "opportunity": "acquisition", "survey": "engineering", "vendor": "supply", "goods_receipt": "supply"}
+ENTITY_MODULE = {"lead": "acquisition", "opportunity": "acquisition", "survey": "engineering", "vendor": "supply", "goods_receipt": "supply",
+                 "change_order": "projects", "project": "projects"}
 ENTITY_TABLE = {"lead": "leads", "opportunity": "opportunities", "survey": "site_surveys", "vendor": "vendors",
-                "goods_receipt": "goods_receipts"}
+                "goods_receipt": "goods_receipts", "change_order": "change_orders",
+                "project": "projects"}
 
 
 def _check(ctx: UserContext, entity: str, minimum: str) -> Principal:
@@ -56,7 +58,8 @@ CONTACT_CHANNELS = {"call": "Phone call", "visit": "Site visit", "meeting": "Mee
 def _require_entity(s: Session, entity: str, entity_id: UUID) -> None:
     table = ENTITY_TABLE[entity]
     if not s.execute(text(f"SELECT 1 FROM {table} WHERE id = :i"), {"i": entity_id}).first():  # RLS hides other tenants
-        raise HTTPException(404, {"lead": "Lead", "opportunity": "Opportunity", "survey": "Site survey", "vendor": "Vendor", "goods_receipt": "Goods receipt"}[entity] + " not found.")
+        raise HTTPException(404, {"lead": "Lead", "opportunity": "Opportunity", "survey": "Site survey", "vendor": "Vendor", "goods_receipt": "Goods receipt",
+                                 "change_order": "Change order", "project": "Project"}[entity] + " not found.")
 
 
 def _sources(s: Session, entity: str, entity_id: UUID) -> list[tuple[str, UUID]]:
@@ -119,7 +122,7 @@ def _attachment_json(r: Any, from_lead: bool) -> dict[str, Any]:
 @router.get("/files/categories")
 def categories(_: Principal = Depends(signed_in)) -> list[dict[str, Any]]:
     return [{"key": k, "label": v["label"], "types": list(v["types"]), "max_mb": int(v["max_bytes"]) // files.MB,  # type: ignore[call-overload]
-             "for": list(v.get("for", files.RECORD_ENTITIES)) if k != "other" else [*files.RECORD_ENTITIES, "vendor", "goods_receipt"]}  # type: ignore[call-overload]
+             "for": list(v.get("for", files.RECORD_ENTITIES)) if k != "other" else [*files.RECORD_ENTITIES, "vendor", "goods_receipt", "change_order", "project"]}  # type: ignore[call-overload]
             for k, v in files.CATEGORIES.items()]
 
 
@@ -138,24 +141,38 @@ def list_attachments(entity: Entity, entity_id: UUID, _: Principal = Depends(VIE
 
 @router.post("/records/{entity}/{entity_id}/attachments", status_code=201)
 def upload(entity: Entity, entity_id: UUID, category: str = Form(...), file: UploadFile = File(...),
+           title: str = Form(""), note: str = Form(""), replaces: UUID | None = Form(None),
            user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
     _require_entity(s, entity, entity_id)
     if not files.allowed_for(category, entity):
         raise HTTPException(422, "Choose what kind of file this is from the list.")
     name = (file.filename or "file").replace("/", "_").replace("\\", "_")[:200]
+    version = 1
+    doc_title: str | None = " ".join(title.split())[:160] or None
+    if replaces is not None:
+        # A new version of a document: same record and kind, and it must be the latest version.
+        old = s.execute(text("SELECT id, category, title, filename, version FROM record_attachments WHERE id = :i AND entity_type = :e "
+                             "AND entity_id = :r AND deleted_at IS NULL"), {"i": replaces, "e": entity, "r": entity_id}).first()
+        if not old:
+            raise HTTPException(404, "The document to replace was not found on this record.")
+        if s.execute(text("SELECT 1 FROM record_attachments WHERE replaces = :i AND deleted_at IS NULL"), {"i": replaces}).first():
+            raise HTTPException(409, "A newer version of this document already exists. Upload against the latest one.")
+        category, version, doc_title = old.category, old.version + 1, old.title or old.filename
     try:
         stored = files.save(file.file, user.tenant_id, category)
     except files.FileRejected as err:
         raise HTTPException(422, str(err)) from None
     row = s.execute(text(
         "INSERT INTO record_attachments (tenant_id, entity_type, entity_id, category, filename, content_type, size_bytes, "
-        "sha256, storage_key, uploaded_by) VALUES (current_setting('app.tenant_id')::uuid, :e, :i, :c, :f, :ct, :sz, :h, :k, :by) "
+        "sha256, storage_key, uploaded_by, title, note, version, replaces) VALUES (current_setting('app.tenant_id')::uuid, :e, :i, :c, :f, "
+        ":ct, :sz, :h, :k, :by, :t, :n, :v, :rp) "
         "RETURNING id, category, filename, content_type, size_bytes, uploaded_by, uploaded_at"),
         {"e": entity, "i": entity_id, "c": category, "f": name, "ct": stored.content_type, "sz": stored.size_bytes,
-         "h": stored.sha256, "k": stored.storage_key, "by": user.email}).one()
+         "h": stored.sha256, "k": stored.storage_key, "by": user.email, "t": doc_title, "n": " ".join(note.split())[:500], "v": version,
+         "rp": replaces}).one()
     label = str(files.CATEGORIES[category]["label"])
     label = label if label[:3].isupper() else label[0].lower() + label[1:]       # "GST certificate" keeps its capitals
-    log_activity(s, entity, entity_id, "file", f"Attached {label}: {name}", user)
+    log_activity(s, entity, entity_id, "file", f"Attached {label}: {name}" + (f" (version {version} of {doc_title})" if version > 1 else ""), user)
     return _attachment_json(row, False)
 
 

@@ -318,3 +318,43 @@ def test_approved_quotation_becomes_a_project_with_milestones(client):
     assert client.get(f"/api/commercial/quotes/{q['id']}/project", headers=sneha).json()["code"] == code
     again = client.post(f"/api/commercial/quotes/{q['id']}/project", headers=sneha, json={"target_commissioning": later})
     assert again.status_code == 409 and code in again.text
+
+
+def test_new_design_revision_becomes_a_materials_change(client):
+    """After the project is won, engineering approves a new revision; the materials list follows only through a change order."""
+    sneha, rohan, meera, amit = (login(client, e) for e in ("demo@iniksa.com", "purchase@iniksa.com", "projects@iniksa.com", "finance@iniksa.com"))
+    q = next(x for x in client.get("/api/commercial/quotes", headers=sneha).json() if x["status"] == "approved")
+    code = client.get(f"/api/commercial/quotes/{q['id']}/project", headers=sneha).json()["code"]
+    mats = client.get(f"/api/supply/projects/{code}", headers=rohan).json()["materials"]
+    assert mats
+    X = "/api/execution"
+    assert client.get(f"{X}/projects/{code}/change-orders", headers=meera).json()["new_design"] is None
+    d = next(x for x in client.get("/api/engineering/designs", headers=meera).json() if x["number"] == q["design_number"] and x["status"] == "approved") \
+        if "design_number" in q else next(x for x in client.get("/api/engineering/designs", headers=meera).json() if x["status"] == "approved")
+    rev = client.post(f"/api/engineering/designs/{d['id']}/revise", headers=meera)
+    assert rev.status_code == 201, rev.text
+    nd = rev.json()
+    la = next(b for b in nd["bom"] if b["code"] == "LA")
+    r = client.put(f"/api/engineering/designs/{nd['id']}", headers=meera, json={
+        "inputs": nd["inputs"], "bom_overrides": {"LA": str(Decimal(la["qty"]) + 2)}, "notes": nd["notes"],
+        "bom_edits": {"added": [{"code": "MON-LOG", "qty": 1, "note": "Second logger"}] if not any(b["code"] == "MON-LOG" for b in nd["bom"]) else []}})
+    assert r.status_code == 200, r.text
+    assert client.post(f"/api/engineering/designs/{nd['id']}/approve", headers=meera).status_code == 200
+    lst = client.get(f"{X}/projects/{code}/change-orders", headers=meera).json()
+    assert lst["new_design"] and lst["new_design"]["id"] == nd["id"]
+    prop = client.get(f"{X}/projects/{code}/change-orders/from-design", headers=rohan).json()
+    la_line = next(x for x in prop["lines"] if x["item_code"] == "LA")
+    assert la_line["action"] == "change" and Decimal(la_line["qty_to"]) == Decimal(la_line["qty_from"]) + 2
+    lines = [{"material_id": x["material_id"], "qty": x["qty_to"]} if x["material_id"] else {"item_code": x["item_code"], "qty": x["qty_to"]}
+             for x in prop["lines"]]
+    co = client.post(f"{X}/projects/{code}/change-orders", headers=rohan,
+                     json={"kind": "materials", "title": f"Materials from {prop['design']}", "lines": lines, "design_id": prop["design_id"]}).json()
+    client.post(f"{X}/change-orders/{co['id']}/submit", headers=rohan)
+    client.post(f"{X}/change-orders/{co['id']}/decision", headers=meera, json={"approve": True})
+    if Decimal(co["cost_change"]) > 0:
+        client.post(f"{X}/change-orders/{co['id']}/decision", headers=amit, json={"approve": True})
+    assert client.get(f"{X}/change-orders/{co['id']}", headers=rohan).json()["status"] == "approved"
+    assert client.get(f"{X}/projects/{code}/change-orders", headers=meera).json()["new_design"] is None
+    assert client.get(f"{X}/projects/{code}/change-orders/from-design", headers=rohan).json()["lines"] == []
+    after = {m["item_code"]: m for m in client.get(f"/api/supply/projects/{code}", headers=rohan).json()["materials"] if m["item_code"]}
+    assert Decimal(after["LA"]["qty"]) == Decimal(la_line["qty_to"])

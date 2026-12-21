@@ -1,8 +1,9 @@
 // Comments, activity and attachments on leads and opportunities.
 import { api, session } from "./api";
 
-export type EntityType = "lead" | "opportunity" | "survey" | "vendor" | "goods_receipt";
-export const ENTITY_MODULE = { lead: "acquisition", opportunity: "acquisition", survey: "engineering", vendor: "supply", goods_receipt: "supply" } as const;
+export type EntityType = "lead" | "opportunity" | "survey" | "vendor" | "goods_receipt" | "change_order";
+export const ENTITY_MODULE = { lead: "acquisition", opportunity: "acquisition", survey: "engineering", vendor: "supply", goods_receipt: "supply",
+  change_order: "projects" } as const;
 
 export type ActivityEntry = {
   id: string;
@@ -19,7 +20,7 @@ export type ActivityEntry = {
 
 export type Attachment = {
   id: string;
-  category: "electricity_bill" | "site_photo" | "site_video" | "other" | "gst_certificate" | "pan_card" | "cancelled_cheque" | "msme_certificate";
+  category: "electricity_bill" | "site_photo" | "site_video" | "other" | "gst_certificate" | "pan_card" | "cancelled_cheque" | "msme_certificate" | "customer_approval";
   category_label: string;
   filename: string;
   content_type: string;

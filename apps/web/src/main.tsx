@@ -15,6 +15,7 @@ import { ProcurementBills, ProcurementStock } from "./pages/supply/Receiving";
 import { ProcurementItems } from "./pages/supply/ItemMaster";
 import { FinanceStockChecks, GoodsReceiptPrint, ProcurementLedger, ProcurementReceipts, ReceiptPage } from "./pages/supply/Registers";
 import PurchaseOrderPrint from "./pages/supply/PurchaseOrderPrint";
+import { ChangeOrderPage, ChangeOrderPrint } from "./pages/projects/ChangeOrders";
 import PurchaseApprovals from "./pages/settings/PurchaseApprovals";
 import { QuoteList } from "./pages/commercial/CommercialPages";
 import QuoteDetail from "./pages/commercial/QuoteDetail";
@@ -68,6 +69,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/tax-invoice/:id" element={<TaxInvoice />} />
           <Route path="/proforma/:id" element={<ProformaPrint />} />
           <Route path="/purchase-order/:id" element={<PurchaseOrderPrint />} />
+          <Route path="/change-order/:id" element={<ChangeOrderPrint />} />
           <Route path="/goods-receipt/:id" element={<GoodsReceiptPrint />} />
           <Route path="/app" element={<AppShell />}>
             <Route index element={<Dashboard />} />
@@ -79,6 +81,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="crm/segments" element={<RequireModule module="acquisition"><Segments /></RequireModule>} />
             <Route path="projects" element={<RequireModule module="projects"><Projects /></RequireModule>} />
             <Route path="projects/:code" element={<RequireModule module="projects"><ProjectPlan /></RequireModule>} />
+            <Route path="projects/:code/changes/:id" element={<RequireModule module="projects"><ChangeOrderPage /></RequireModule>} />
             <Route path="procurement" element={<RequireModule module="supply"><ProcurementOrders /></RequireModule>} />
             <Route path="procurement/projects" element={<RequireModule module="supply"><ProcurementProjects /></RequireModule>} />
             <Route path="procurement/requests" element={<RequireModule module="supply"><ProcurementRequests /></RequireModule>} />

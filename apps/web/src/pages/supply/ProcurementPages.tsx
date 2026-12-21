@@ -597,9 +597,10 @@ export function ProjectProcurementPage() {
                 <thead><tr><th>Item</th><th className="r">Needed</th><th className="r">Ordered</th><th className="r">Received</th><th className="r">In draft or approval</th><th className="r">Left to order</th><th className="r">Budget rate</th><th className="r">Budget</th><th className="r">Ordered value</th></tr></thead>
                 <tbody>
                   {p.materials.map((m) => (
-                    <tr key={m.id}>
+                    <tr key={m.id} className={Number(m.qty) === 0 ? "row-removed" : undefined}>
                       <td>{m.name}<span className="sub">{m.category_label}{m.source === "request" && <> · added by {m.request_id ? <Link to={`/app/procurement/requests/${m.request_id}`}>{m.request_number}</Link> : m.request_number}</>}
-                        {m.source === "order" && m.order_id && <> · added on <Link to={`/app/procurement/orders/${m.order_id}`}>{m.order_number}</Link>, unbudgeted</>}</span></td>
+                        {m.source === "order" && m.order_id && <> · added on <Link to={`/app/procurement/orders/${m.order_id}`}>{m.order_number}</Link>, unbudgeted</>}
+                        {m.change_id && <> · {m.source === "change" ? "added" : Number(m.qty) === 0 ? "removed" : "changed"} by <Link to={`/app/projects/${p.code}/changes/${m.change_id}`}>{m.change_number}</Link></>}</span></td>
                       <td className="r num nowrap">{m.qty} {m.unit}</td>
                       <td className="r num">{Number(m.ordered) ? m.ordered : "–"}</td>
                       <td className="r num">{Number(m.received) ? m.received : "–"}</td>

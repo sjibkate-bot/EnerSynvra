@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..execution import plans
+from ..execution import changes, plans
 from ..execution.schedule import ScheduleError
 from ..platform.auth import Principal
-from .deps import require_access, require_admin, signed_in, tenant_db
+from .deps import UserContext, require_access, require_admin, signed_in, tenant_db, user_context
 
 router = APIRouter(prefix="/api/execution", tags=["execution"])
 VIEW = require_access("projects", "view")
@@ -27,6 +27,8 @@ def _run(fn: Callable[[], T]) -> T:
         raise HTTPException(e.status, e.message) from None
     except ScheduleError as e:
         raise HTTPException(422, str(e)) from None
+    except changes.ChangeError as e:
+        raise HTTPException(e.status, e.message) from None
 
 
 # ---- working calendar (Settings, Admin) ---------------------------------------------------------
@@ -170,3 +172,90 @@ def decide_revision(code: str, rev_id: str, body: DecisionIn, user: Principal = 
 @router.post("/projects/{code}/revisions/{rev_id}/withdraw")
 def withdraw_revision(code: str, rev_id: str, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
     return _with_flags(s, _run(lambda: plans.withdraw_revision(s, code, rev_id, user.email)), user.email)
+
+
+# ---- change orders --------------------------------------------------------------------------------------------
+
+def _level(s: Session, user: Principal) -> str:
+    from ..commercial import visibility as vis
+    return vis.level(s, user)
+
+
+class ChangeIn(BaseModel):
+    kind: str = Field(default="customer", pattern="^(customer|materials)$")
+    title: str = Field(default="", max_length=160)
+    reason: str = Field(default="", max_length=2000)
+    lines: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    other_cost: str | None = Field(default=None, max_length=20)
+    other_cost_note: str = Field(default="", max_length=300)
+    contract_change: str | None = Field(default=None, max_length=20)
+    billing: str | None = Field(default=None, pattern="^(own|spread)$")
+    new_target: str | None = Field(default=None, max_length=10)
+    customer_ref: str = Field(default="", max_length=120)
+    design_id: str | None = Field(default=None, max_length=40)
+
+
+@router.get("/projects/{code}/change-orders")
+def list_changes(code: str, user: Principal = Depends(VIEW), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.mask(changes.project_list(s, code), _level(s, user)))
+    return out
+
+
+@router.get("/projects/{code}/change-orders/from-design")
+def change_from_design(code: str, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.from_design(s, code))
+    return out
+
+
+@router.post("/projects/{code}/change-orders", status_code=201)
+def create_change(code: str, body: ChangeIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.create(s, code, body.kind, body.model_dump(), user.email))
+    return out
+
+
+@router.get("/change-orders/{cid}")
+def get_change(cid: str, user: Principal = Depends(VIEW), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.mask(changes.detail(s, cid, user.email), _level(s, user)))
+    return out
+
+
+@router.put("/change-orders/{cid}")
+def update_change(cid: str, body: ChangeIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.update(s, cid, body.model_dump(), user.email))
+    return out
+
+
+@router.post("/change-orders/{cid}/submit")
+def submit_change(cid: str, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.submit(s, cid, user.email))
+    return out
+
+
+@router.post("/change-orders/{cid}/cancel")
+def cancel_change(cid: str, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.cancel(s, cid, user.email))
+    return out
+
+
+class ChangeDecisionIn(BaseModel):
+    approve: bool
+    note: str = Field(default="", max_length=1000)
+
+
+@router.post("/change-orders/{cid}/decision")
+def decide_change(cid: str, body: ChangeDecisionIn, user: Principal = Depends(signed_in), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: changes.mask(changes.detail(s, changes.decide(s, cid, user.email, body.approve, body.note)["id"], user.email),
+                                                    _level(s, user)))
+    return out
+
+
+# ---- project documents ------------------------------------------------------------------------------------------
+
+@router.get("/projects/{code}/documents")
+def project_documents(code: str, _: Principal = Depends(VIEW), ctx: UserContext = Depends(user_context),
+                      s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..execution import documents
+    try:
+        return documents.project_documents(s, code, ctx.levels)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None

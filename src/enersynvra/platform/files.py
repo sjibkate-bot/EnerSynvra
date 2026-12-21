@@ -31,6 +31,18 @@ CATEGORIES: dict[str, dict[str, object]] = {
     "gst_certificate": {"label": "GST certificate", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 15 * MB, "for": ("vendor",)},
     "pan_card": {"label": "PAN card", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 15 * MB, "for": ("vendor",)},
     "cancelled_cheque": {"label": "Cancelled cheque or bank letter", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 15 * MB, "for": ("vendor",)},
+    # Project documents, kept with versions.
+    "drawing": {"label": "Drawing", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 50 * MB, "for": ("project",)},
+    "agreement": {"label": "Agreement or contract", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 25 * MB, "for": ("project",)},
+    "statutory_approval": {"label": "Statutory approval", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 25 * MB, "for": ("project",)},
+    "test_report": {"label": "Test or commissioning report", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 25 * MB, "for": ("project",)},
+    "warranty_certificate": {"label": "Warranty certificate", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 25 * MB, "for": ("project",)},
+    "om_manual": {"label": "O&M manual or datasheet", "types": ("application/pdf",), "max_bytes": 50 * MB, "for": ("project",)},
+    "customer_kyc": {"label": "Customer KYC", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 15 * MB, "for": ("project",)},
+    "handover": {"label": "Handover document", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 25 * MB, "for": ("project",)},
+    # The customer's signed agreement to a change order.
+    "customer_approval": {"label": "Customer's signed approval", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 15 * MB,
+                          "for": ("change_order",)},
     "msme_certificate": {"label": "Udyam (MSME) certificate", "types": ("application/pdf", "image/png", "image/jpeg"), "max_bytes": 15 * MB, "for": ("vendor",)},
 }
 # Categories without "for" apply to leads, opportunities and surveys.

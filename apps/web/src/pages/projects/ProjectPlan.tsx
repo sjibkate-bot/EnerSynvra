@@ -14,6 +14,8 @@ import { LoadError, Loading } from "../Dashboard";
 import { Gantt } from "./Gantt";
 import { PlanCalendar } from "./PlanCalendar";
 import { ChangeHistory, PendingChange, ProposeChange, shift } from "./PlanChanges";
+import { ChangeOrdersPanel } from "./ChangeOrders";
+import { ProjectDocuments } from "./ProjectDocuments";
 
 type PlanView = "list" | "gantt" | "calendar";
 const VIEW_KEY = "enersynvra.view.plan";
@@ -49,6 +51,8 @@ export default function ProjectPlan() {
         {back}
         <div className="page-head"><div><h1>{code}: project plan</h1><p>This project has no plan yet.</p></div></div>
         {canEdit ? <NewPlan code={code} /> : <p className="empty">Someone in Projects draws up the plan from a template.</p>}
+        <ChangeOrdersPanel code={code} />
+        <ProjectDocuments code={code} />
       </div>
     );
   }
@@ -112,6 +116,9 @@ export default function ProjectPlan() {
           {view === "calendar" && <PlanCalendar plan={p} onOpen={setOpen} />}
         </div>
       </section>
+
+      <ChangeOrdersPanel code={code} />
+      <ProjectDocuments code={code} />
 
       {!draft && <ChangeHistory revisions={p.revisions ?? []} baselineFinish={p.baseline_finish} finish={p.finish} />}
       {proposing && <ProposeChange plan={p} onClose={() => setProposing(false)} onDone={(m) => { setProposing(false); setNotice(m); }} />}
