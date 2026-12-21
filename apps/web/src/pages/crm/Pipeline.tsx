@@ -5,8 +5,8 @@ import { Dialog } from "../../components/Dialog";
 import { ViewSwitch, useView } from "../../components/ViewSwitch";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
-import { Opp, useMeta } from "../../lib/crm";
-import { inrCompact, kwp } from "../../lib/format";
+import { Opp, oppCapacity, useMeta } from "../../lib/crm";
+import { inrCompact } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 import { CrmHeader } from "./CrmTabs";
 
@@ -132,7 +132,7 @@ export default function Pipeline() {
                         <span className="sub">{o.probability}% win chance</span>
                       </td>
                       <td className="r">{inrCompact(o.value)}</td>
-                      <td className="r">{kwp(o.capacity_kwp)}</td>
+                      <td className="r">{oppCapacity(o)}</td>
                       <td>{o.owner}</td>
                       <td className={`nowrap${o.days_in_stage > STALE_DAYS ? " stale" : ""}`}>{o.days_in_stage === 0 ? "Moved today" : `${o.days_in_stage} ${o.days_in_stage === 1 ? "day" : "days"}`}</td>
                     </tr>
@@ -168,7 +168,7 @@ export default function Pipeline() {
                     </button>
                     <div className="card-figures">
                       <span className="card-value">{inrCompact(o.value)}</span>
-                      <span>{kwp(o.capacity_kwp)}</span>
+                      <span>{oppCapacity(o)}</span>
                     </div>
                     <div className="card-meta">
                       <span>{o.owner}</span>

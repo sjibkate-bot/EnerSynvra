@@ -1,3 +1,4 @@
+import { BomTemplateEditor, BomTemplateList } from "./pages/engineering/BomTemplates";
 import { installPrintTheme } from "./lib/theme";
 import { StrictMode } from "react";
 import Branding from "./pages/settings/Branding";
@@ -112,6 +113,8 @@ createRoot(document.getElementById("root")!).render(
             <Route path="engineering" element={<RequireModule module="engineering"><SurveyList /></RequireModule>} />
             <Route path="engineering/designs" element={<RequireModule module="engineering"><DesignList /></RequireModule>} />
             <Route path="engineering/items" element={<RequireModule module="engineering"><ItemList /></RequireModule>} />
+            <Route path="engineering/templates" element={<RequireModule module="engineering"><BomTemplateList /></RequireModule>} />
+            <Route path="engineering/templates/:id" element={<RequireModule module="engineering"><BomTemplateEditor /></RequireModule>} />
             <Route path="engineering/surveys/:id" element={<RequireModule module="engineering"><SurveyDetail /></RequireModule>} />
             <Route path="engineering/designs/:id" element={<RequireModule module="engineering"><DesignDetail /></RequireModule>} />
             <Route path="insights" element={<Insights />} />

@@ -9,12 +9,14 @@ import {
   DELAY_LABEL, LINK_LABEL, STATUS_LABEL, linkPhrase, usePlan, useTemplates, type DelayReason,
   type LinkType, type Plan, type PlanTask, type TaskLink, type TaskStatus,
 } from "../../lib/execution";
-import { date, inrCompact, kwp, todayIso } from "../../lib/format";
+import { date, inrCompact, todayIso } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 import { Gantt } from "./Gantt";
 import { PlanCalendar } from "./PlanCalendar";
 import { ChangeHistory, PendingChange, ProposeChange, shift } from "./PlanChanges";
 import { ChangeOrdersPanel } from "./ChangeOrders";
+import { ConsentsPanel } from "./Consents";
+import { oppCapacity } from "../../lib/crm";
 import { ProjectDocuments } from "./ProjectDocuments";
 import { ProjectWorkOrders } from "../supply/WorkOrders";
 
@@ -53,6 +55,7 @@ export default function ProjectPlan() {
         <div className="page-head"><div><h1>{code}: project plan</h1><p>This project has no plan yet.</p></div></div>
         {canEdit ? <NewPlan code={code} /> : <p className="empty">Someone in Projects draws up the plan from a template.</p>}
         <ChangeOrdersPanel code={code} />
+        <ConsentsPanel code={code} />
         <ProjectDocuments code={code} />
       </div>
     );
@@ -66,7 +69,7 @@ export default function ProjectPlan() {
       <div className="page-head">
         <div>
           <h1>{p.project_name}</h1>
-          <p>{code} · {p.customer} · {p.capacity_kwp && kwp(p.capacity_kwp)} · plan from the {p.plan.template_name} template
+          <p>{code} · {p.customer} · {p.capacity_kwp && oppCapacity({ kind: p.kind, capacity_kwp: p.capacity_kwp, capacity_kld: p.capacity_kld })} · plan from the {p.plan.template_name} template
             {canSeeSupply && <> · <Link to={`/app/procurement/projects/${code}`}>Materials and orders</Link></>}</p>
         </div>
       </div>
@@ -120,6 +123,7 @@ export default function ProjectPlan() {
 
       <ChangeOrdersPanel code={code} />
       <ProjectWorkOrders code={code} open />
+      <ConsentsPanel code={code} kind={p.kind} />
       <ProjectDocuments code={code} />
 
       {!draft && <ChangeHistory revisions={p.revisions ?? []} baselineFinish={p.baseline_finish} finish={p.finish} />}

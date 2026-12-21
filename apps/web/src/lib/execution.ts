@@ -51,7 +51,7 @@ export type Revision = {
 };
 export type OffDay = { date: string; reason: string; holiday: boolean };
 export type Plan = {
-  project: string; project_name?: string; customer?: string; state?: string; stage?: string; capacity_kwp?: string;
+  project: string; project_name?: string; customer?: string; state?: string; stage?: string; capacity_kwp?: string; kind?: string; capacity_kld?: string | null;
   contract_value?: string;
   plan: null | {
     id: string; status: "draft" | "approved"; template_id: string; template_name: string; template_version: number | null;

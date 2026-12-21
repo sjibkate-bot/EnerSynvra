@@ -477,6 +477,42 @@ def ensure_materials(s: Session, code: str, by: str) -> None:
     add_materials(s, code, lines, "bom", by)
 
 
+def start_from_template(s: Session, code: str, template_id: str, capacity: Any, by: str) -> None:
+    """A project with no materials list and no design behind it (entered directly, or a panel or water job won outside a
+    quotation) starts its list from a bill of materials template."""
+    from ..engineering import design as eng
+    from ..engineering import water
+    p = s.execute(text("SELECT code, quotation_id, kind FROM projects WHERE code = :c"), {"c": code}).first()
+    if not p:
+        raise ProcError("Project not found.", 404)
+    ensure_materials(s, code, by)
+    if s.execute(text("SELECT 1 FROM project_materials WHERE project_code = :c LIMIT 1"), {"c": code}).first():
+        raise ProcError("This project already has a materials list. Change it with a request or a change order.", 409)
+    t = s.execute(text("SELECT * FROM bom_templates WHERE id::text = :i AND active"), {"i": str(template_id)}).first()
+    if not t:
+        raise ProcError("Choose a template from the list.")
+    try:
+        cap = Decimal(str(capacity))
+    except InvalidOperation:
+        raise ProcError("Enter the capacity.") from None
+    if not cap.is_finite() or cap <= 0:
+        raise ProcError("Enter the capacity." if t.kind == "water" else "Enter the number of sets.")
+    items = {r.code: eng.Item(r.code, r.name, r.category, r.unit, Decimal(r.unit_cost))
+             for r in s.execute(text("SELECT code, name, category, unit, unit_cost FROM items WHERE active"))}
+    tpl = water.template_from_row(t)
+    try:
+        res = water.compute(water.input_from({"template_id": tpl.id, "capacity": str(cap), **water.DEFAULT_QUALITY.get(tpl.process or "", {})}),
+                            tpl, items)
+    except eng.DesignError as err:
+        raise ProcError(str(err)) from None
+    labels = cat_labels(s)
+    lines = [{"item_code": b.code, "name": b.name, "category": b.category, "unit": b.unit, "qty": str(b.qty), "budget_rate": str(b.unit_cost)}
+             for b in res.bom if b.category in labels]
+    if not lines:
+        raise ProcError("The template gives no lines that are bought for projects.")
+    add_materials(s, code, lines, "bom", by)
+
+
 def _used(s: Session, code: str, exclude_order: Any = None) -> dict[str, dict[str, Decimal]]:
     """Per material line: quantity on approved orders, and on drafts or orders waiting for approval."""
     rows = s.execute(text(
@@ -1194,11 +1230,17 @@ def project(s: Session, code: str, viewer: str) -> dict[str, Any]:
     mats = materials(s, code)
     acting, who = _approver(s, viewer)
     return {"code": p.code, "name": p.name, "customer": p.customer, "city": p.city, "stage": p.stage,
-            "capacity_kwp": str(p.capacity_kwp), "open": p.stage != "handed_over",
+            "capacity_kwp": str(p.capacity_kwp), "kind": p.kind,
+            "capacity_kld": str(p.capacity_kld) if p.capacity_kld is not None else None, "open": p.stage != "handed_over",
             "money": _money_summary(s, p), "materials": mats,
             "materials_budget": _money(sum((Decimal(m["budget"]) for m in mats), Decimal(0))),
             "plan": planned_vs_bought(mats),
             "has_bom_source": p.quotation_id is not None,
+            "templates": [] if mats or p.quotation_id is not None else [
+                {"id": str(t.id), "kind": t.kind, "name": t.name, "min_capacity": str(t.min_capacity) if t.min_capacity is not None else None,
+                 "max_capacity": str(t.max_capacity) if t.max_capacity is not None else None}
+                for t in s.execute(text("SELECT id, kind, name, min_capacity, max_capacity FROM bom_templates "
+                                        "WHERE active AND kind <> 'solar' ORDER BY (kind = :k) DESC, name"), {"k": p.kind})],
             "orders": orders(s, code), "requests": requests(s, code),
             "request_approver": who, "can_decide_requests": bool(acting)}
 

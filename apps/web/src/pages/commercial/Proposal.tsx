@@ -20,6 +20,8 @@ export default function Proposal() {
   if (!brand.data) return <p className="proposal-loading">The company letterhead could not be loaded. Reload the page.</p>;
   if (q.error || !q.data) return <p className="proposal-loading">{(q.error as Error)?.message ?? "Quotation not found."}</p>;
   const x = q.data;
+  const solar = (x.design.kind ?? "solar") === "solar";
+  const water = x.design.kind === "water";
   const t = x.totals;
   const draft = x.status !== "approved";
   const issued = x.approved_at ?? x.updated_at;
@@ -55,17 +57,25 @@ export default function Proposal() {
           </div>
         </section>
         <section className="pp-title">
-          <h1>Proposal for a {kwp(x.design.dc_kwp)} solar plant</h1>
+          <h1>{solar ? `Proposal for a ${kwp(x.design.dc_kwp)} solar plant`
+            : water ? `Proposal for a ${Number(x.design.capacity ?? 0).toLocaleString("en-IN")} KLD ${(x.design.process_label ?? "water treatment plant").replace(/\s*\(.*\)$/, "")}`
+            : `Proposal for ${Number(x.design.capacity ?? 0).toLocaleString("en-IN")} ${x.design.template ?? "control panels"}`}</h1>
           {x.ship_to.same_as_bill_to && <div className="pp-sub">{x.opportunity}</div>}
         </section>
 
-        <section className="pp-figures" aria-label="The plant at a glance">
+        {solar && x.savings && <section className="pp-figures" aria-label="The plant at a glance">
           <div><span>{kwp(x.design.dc_kwp)}</span>Solar capacity (DC)</div>
           <div><span>{Number(x.design.ac_kw).toLocaleString("en-IN")} kW</span>Inverter capacity (AC)</div>
           <div><span>{(Number(x.design.annual_kwh) / 100000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} lakh kWh</span>Expected energy a year</div>
           <div><span>{inr(x.savings.first_year)}</span>Saving in the first year at ₹{x.tariff_per_kwh}/kWh</div>
           <div><span>{x.savings.payback_years} years</span>Simple payback</div>
-        </section>
+        </section>}
+        {water && <section className="pp-figures" aria-label="The plant at a glance">
+          <div><span>{Number(x.design.capacity ?? 0).toLocaleString("en-IN")} KLD</span>Treatment capacity</div>
+          {x.design.flow_m3h && <div><span>{x.design.flow_m3h} m³/h</span>Design flow</div>}
+          {x.design.process_label && <div><span>{x.design.process_label}</span>Process</div>}
+          {x.design.standard && <div><span>{x.design.standard}</span>Treated water meets</div>}
+        </section>}
 
         <section>
           <h2>Price</h2>
@@ -106,8 +116,9 @@ export default function Proposal() {
           {split === "inter" && "Inter-state supply: IGST applies. "}
           {split === "intra" && "Supply within the state: CGST and SGST apply. "}
           {x.freight.mode === "actuals" && "Delivery and freight are not in the total above; they are billed at actual cost with the delivery milestone. "}
-          Energy and savings are estimates for the site as surveyed, using an expected yield of {Number(x.design.yield_kwh_per_kwp).toLocaleString("en-IN")} kWh per kWp a year.
-          Actual generation depends on weather and site conditions.
+          {solar ? <>Energy and savings are estimates for the site as surveyed, using an expected yield of {Number(x.design.yield_kwh_per_kwp).toLocaleString("en-IN")} kWh per kWp a year.
+          Actual generation depends on weather and site conditions.</>
+            : water ? <>Treated water quality assumes the inlet quality in the customer's analysis; a change in the inlet changes the outlet. Civil work and consents are as listed in the scope.</> : null}
         </p>
 
         <DocFooter brand={brand.data} counterparty={x.customer} />

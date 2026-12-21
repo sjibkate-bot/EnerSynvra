@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { SeverityIcon } from "../components/Brand";
 import { api } from "../lib/api";
-import { ago, date, inrCompact, kwp, pct, stageLabel } from "../lib/format";
+import { ago, date, inrCompact, pct, stageLabel } from "../lib/format";
+import { oppCapacity } from "../lib/crm";
+import { ConsentsDue } from "./projects/Consents";
 import type { Alert, Project } from "../lib/types";
 import { LoadError, Loading } from "./Dashboard";
 
@@ -30,7 +32,7 @@ export function Projects() {
             <tbody>
               {data.map((p) => (
                 <tr key={p.code}>
-                  <td><Link to={`/app/projects/${p.code}`}><strong>{p.code}</strong> {p.name}</Link><span className="sub">{p.customer} · {p.city} · {kwp(p.capacity_kwp)}</span></td>
+                  <td><Link to={`/app/projects/${p.code}`}><strong>{p.code}</strong> {p.name}</Link><span className="sub">{p.customer} · {p.city} · {oppCapacity(p)}</span></td>
                   <td><span className="pill">{stageLabel[p.stage]}</span></td>
                   <td className="r">{inrCompact(p.contract_value)}</td>
                   <td className="r">{p.eac === null ? <span className="muted" title="Your role does not see project costs">Not shown</span> : (
@@ -55,6 +57,7 @@ export function Projects() {
           </table>
         </div>
       </section>
+      <ConsentsDue />
     </div>
   );
 }

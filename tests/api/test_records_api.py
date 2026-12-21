@@ -133,7 +133,7 @@ def test_qualified_lead_files_follow_the_opportunity(client):
 
 def test_edit_opportunity(client):
     h = login(client, "sales@iniksa.com")
-    opp = next(o for o in client.get("/api/crm/opportunities", headers=h).json() if o["stage"] == "design")
+    opp = next(o for o in client.get("/api/crm/opportunities", headers=h).json() if o["stage"] == "design" and o["kind"] == "solar")
     r = client.put(f"/api/crm/opportunities/{opp['id']}", headers=h, json={
         "title": opp["title"], "capacity_kwp": "500", "value_inr": opp["value"], "expected_close": opp["expected_close"], "owner": opp["owner"]})
     assert r.status_code == 200 and r.json()["capacity_kwp"] == "500.00"

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..execution import changes, plans
+from ..execution import changes, consents, plans
 from ..execution.schedule import ScheduleError
 from ..platform.auth import Principal
 from .deps import UserContext, require_access, require_admin, signed_in, tenant_db, user_context
@@ -28,6 +28,8 @@ def _run(fn: Callable[[], T]) -> T:
     except ScheduleError as e:
         raise HTTPException(422, str(e)) from None
     except changes.ChangeError as e:
+        raise HTTPException(e.status, e.message) from None
+    except consents.ConsentError as e:
         raise HTTPException(e.status, e.message) from None
 
 
@@ -259,3 +261,42 @@ def project_documents(code: str, _: Principal = Depends(VIEW), ctx: UserContext 
         return documents.project_documents(s, code, ctx.levels)
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
+
+
+# ---- consents: Pollution Control Board and other permissions ----------------------------------------------------
+
+class ConsentIn(BaseModel):
+    consent_type: str = Field(max_length=30)
+    status: str = Field(default="to_apply", max_length=20)
+    authority: str = Field(default="", max_length=120)
+    reference: str = Field(default="", max_length=120)
+    applied_on: str | None = Field(default=None, max_length=10)
+    granted_on: str | None = Field(default=None, max_length=10)
+    valid_till: str | None = Field(default=None, max_length=10)
+    renew_days: int | None = Field(default=None, ge=0, le=365)
+    conditions: str = Field(default="", max_length=2000)
+    note: str = Field(default="", max_length=500)
+
+
+@router.get("/consents")
+def all_consents(_: Principal = Depends(VIEW), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: consents.overview(s))
+    return out
+
+
+@router.get("/projects/{code}/consents")
+def project_consents(code: str, _: Principal = Depends(VIEW), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: consents.for_project(s, code))
+    return out
+
+
+@router.post("/projects/{code}/consents", status_code=201)
+def add_consent(code: str, body: ConsentIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: consents.save(s, code, None, body.model_dump(), user.email))
+    return out
+
+
+@router.put("/projects/{code}/consents/{cid}")
+def update_consent(code: str, cid: str, body: ConsentIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    out: dict[str, Any] = _run(lambda: consents.save(s, code, cid, body.model_dump(), user.email))
+    return out

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "../../components/Dialog";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
-import { CATEGORY_LABEL, DesignSummary, Survey, SurveyStatus, designPill, surveyPill, useEngMeta, useItems } from "../../lib/engineering";
+import { CATEGORY_LABEL, DesignSummary, Survey, SurveyStatus, capacityText, designPill, surveyPill, useEngMeta, useItems } from "../../lib/engineering";
 import { date, inr, inrCompact, kwp, stageLabel, todayIso } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 
@@ -24,6 +24,7 @@ export function EngHeader({ title, summary, onSchedule }: { title: string; summa
         <NavLink to="/app/engineering" end>Site surveys</NavLink>
         <NavLink to="/app/engineering/designs">Designs</NavLink>
         <NavLink to="/app/engineering/items">Item list</NavLink>
+        <NavLink to="/app/engineering/templates">Templates</NavLink>
       </nav>
     </>
   );
@@ -160,18 +161,19 @@ export function DesignList() {
       {q.isLoading ? <Loading /> : q.error ? <LoadError message={(q.error as Error).message} /> : (
         <section className="panel">
           <div className="panel-body table-wrap">
-            {q.data!.length === 0 ? <p className="empty">No designs yet. Approve a site survey, then start the design from it.</p> : (
+            {q.data!.length === 0 ? <p className="empty">No designs yet. For solar, approve a site survey and start the design from it; for water treatment
+              and control panels, start it from the opportunity.</p> : (
               <table className="data">
-                <thead><tr><th>Design</th><th>Customer</th><th className="r">DC</th><th className="r">AC</th><th className="r">Energy a year</th>{q.data!.some((d) => d.bom_total != null) && <th className="r">Material and installation</th>}<th>Status</th></tr></thead>
+                <thead><tr><th>Design</th><th>Customer</th><th className="r">Size</th><th>What</th><th className="r">Energy a year</th>{q.data!.some((d) => d.bom_total != null) && <th className="r">Material and installation</th>}<th>Status</th></tr></thead>
                 <tbody>
                   {q.data!.map((d) => (
                     <tr key={d.id} className="clickable" onClick={() => navigate(`/app/engineering/designs/${d.id}`)}>
                       <td className="nowrap"><Link to={`/app/engineering/designs/${d.id}`} onClick={(e) => e.stopPropagation()}>{d.number}</Link><span className="sub">Revision {d.revision}</span></td>
                       <td>{d.customer}<span className="sub">{d.opportunity}</span></td>
-                      <td className="r nowrap">{kwp(d.dc_kwp)}</td>
-                      <td className="r nowrap">{Number(d.ac_kw).toLocaleString("en-IN")} kW</td>
-                      <td className="r nowrap">{Number(d.annual_kwh).toLocaleString("en-IN")} kWh</td>
-                      {d.bom_total != null && <td className="r nowrap">{inrCompact(d.bom_total)}<span className="sub">₹{d.cost_per_wp} per Wp</span></td>}
+                      <td className="r nowrap">{capacityText(d)}</td>
+                      <td>{d.kind === "solar" ? `Solar, ${Number(d.ac_kw).toLocaleString("en-IN")} kW AC` : d.process_label ?? d.template ?? "Control panels"}</td>
+                      <td className="r nowrap">{d.kind === "solar" ? `${Number(d.annual_kwh).toLocaleString("en-IN")} kWh` : "–"}</td>
+                      {d.bom_total != null && <td className="r nowrap">{inrCompact(d.bom_total)}<span className="sub">{d.kind === "solar" ? `₹${d.cost_per_wp} per Wp` : `${inr(d.cost_per_unit ?? 0)} per ${d.kind === "water" ? "KLD" : "set"}`}</span></td>}
                       <td>
                         <span className={`pill ${designPill(d.status)}`}>{d.status_label}</span>
                         {!d.ok && <span className="sub bad-text">Has failing checks</span>}

@@ -1573,3 +1573,11 @@ table.data tr.row-removed td:first-child { text-decoration: line-through; text-d
 .doc-title { font-weight: 600; text-align: left; }
 .doc-earlier { margin: 6px 0 0; padding-left: 18px; font-size: var(--t-s); }
 .doc-related li { font-size: var(--t-s); }
+
+.statement-wrap div { gap: 12px; }
+.statement-wrap dt { flex: none; }
+.statement-wrap dd { white-space: normal; text-align: right; min-width: 0; }
+
+.tpl-lines td:first-child select { min-width: 260px; width: 100%; }
+.tpl-lines .num-in { width: 90px; }
+select { max-width: 100%; }

@@ -23,6 +23,7 @@ from ..crm import pipeline, setup
 from ..commercial import visibility as vis
 from ..engineering import checklist as cl
 from ..engineering import design as eng
+from ..engineering import water
 from ..platform import roles
 from ..platform.access import allows
 from ..platform.auth import Principal
@@ -331,8 +332,8 @@ def return_survey(survey_id: UUID, user: Principal = Depends(EDIT), s: Session =
 
 DESIGN_SQL = """
 SELECT d.id, d.number, d.revision, d.opportunity_id, d.survey_id, d.status, d.inputs, d.results, d.bom, d.notes,
-       d.created_by, d.created_at, d.updated_at, d.approved_by, d.approved_at,
-       o.title, o.stage, o.capacity_kwp, pa.name AS customer, sv.number AS survey_number, sv.status AS survey_status,
+       d.created_by, d.created_at, d.updated_at, d.approved_by, d.approved_at, d.kind,
+       o.title, o.stage, o.capacity_kwp, o.capacity_kld, pa.name AS customer, sv.number AS survey_number, sv.status AS survey_status,
        (SELECT full_name FROM users u WHERE u.email = d.approved_by) AS approved_name
 FROM designs d JOIN opportunities o ON o.id = d.opportunity_id JOIN parties pa ON pa.id = o.party_id
 LEFT JOIN site_surveys sv ON sv.id = d.survey_id
@@ -345,15 +346,19 @@ def _design_summary(r: Any) -> dict[str, Any]:
             "opportunity_id": str(r.opportunity_id), "opportunity": r.title, "customer": r.customer,
             "dc_kwp": res["dc_kwp"], "ac_kw": res["ac_kw"], "annual_kwh": res["annual_kwh"], "bom_total": res["bom_total"],
             "cost_per_wp": res["cost_per_wp"], "ok": res["ok"], "updated_at": r.updated_at.isoformat(),
-            "approved_by": r.approved_name or r.approved_by}
+            "approved_by": r.approved_name or r.approved_by, "kind": r.kind, "capacity": res.get("capacity"),
+            "process_label": res.get("process_label"), "template": (res.get("template") or {}).get("name"),
+            "cost_per_unit": res.get("cost_per_unit")}
 
 
 def _design_json(s: Session, r: Any) -> dict[str, Any]:
     out = _design_summary(r)
     out.update({"inputs": r.inputs, "results": r.results, "bom": r.bom, "notes": r.notes, "survey_id": str(r.survey_id) if r.survey_id else None,
                 "survey_number": r.survey_number, "survey_status": r.survey_status, "target_kwp": str(r.capacity_kwp),
+                "target_kld": str(r.capacity_kld) if r.capacity_kld is not None else None,
                 "created_by": r.created_by, "approved_at": r.approved_at.isoformat() if r.approved_at else None,
-                "revisions": [{"id": str(x[0]), "revision": x[1], "status": x[2], "status_label": DESIGN_STATUS[x[2]], "dc_kwp": x[3]["dc_kwp"]}
+                "revisions": [{"id": str(x[0]), "revision": x[1], "status": x[2], "status_label": DESIGN_STATUS[x[2]], "dc_kwp": x[3]["dc_kwp"],
+                               "capacity": x[3].get("capacity")}
                               for x in s.execute(text("SELECT id, revision, status, results FROM designs WHERE number = :n ORDER BY revision DESC"),
                                                  {"n": r.number})]})
     return out
@@ -384,6 +389,78 @@ def _inputs_dict(i: eng.DesignInput) -> dict[str, Any]:
             "inverter_count": i.inverter_count, "modules_per_string": i.modules_per_string, "strings": i.strings,
             "tilt": i.tilt, "azimuth": i.azimuth, "roof_type": i.roof_type, "shading": i.shading,
             "usable_area_m2": str(i.usable_area_m2) if i.usable_area_m2 is not None else None, "ac_cable_m": i.ac_cable_m}
+
+
+def _template(s: Session, tid: str, kind: str | None = None) -> water.Template:
+    r = s.execute(text("SELECT * FROM bom_templates WHERE id::text = :i"), {"i": str(tid)}).first()
+    if not r or (kind and r.kind != kind):
+        raise HTTPException(422, "Choose a bill of materials template from the list.")
+    return water.template_from_row(r)
+
+
+def evaluate_kind(s: Session, kind: str, raw: dict[str, Any], overrides: dict[str, Any],
+                  edits: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """Inputs (cleaned), results and bill of materials for a design of any kind."""
+    if kind == "solar":
+        inp = _inputs_from(raw)
+        results, bom = _evaluate(s, inp, overrides, edits)
+        return _inputs_dict(inp), results, bom
+    try:
+        w = water.input_from(raw)
+        t = _template(s, w.template_id, kind)
+        res = water.compute(w, t, _items(s))
+    except eng.DesignError as err:
+        raise HTTPException(422, str(err)) from None
+    lines, overrides, e = _apply_edits(res.bom, _items(s), overrides, edits)
+    res.bom = lines
+    out = water.result_json(res)
+    out["overrides"] = {k: str(v) for k, v in overrides.items()}
+    out["bom_edits"] = _edits_json(e)
+    return water.input_dict(w), out, eng.bom_json(lines)
+
+
+def _edits_json(e: dict[str, Any]) -> dict[str, Any]:
+    return {"source": e["source"], "file": e["file"], "removed": e["removed"],
+            "added": [{"code": a["code"], "qty": f"{a['qty'].normalize():f}", "note": a["note"]} for a in e["added"]]}
+
+
+def _apply_edits(bom: list[eng.BomLine], items_: dict[str, eng.Item], overrides: dict[str, Any],
+                 edits: dict[str, Any] | None) -> tuple[list[eng.BomLine], dict[str, Any], dict[str, Any]]:
+    """The engineer's changes on top of the suggested lines: quantities, removals with a reason, added items, or an
+    imported list in place of the suggestion."""
+    e = clean_edits(edits)
+    if e["source"] == "import":
+        bom, overrides = [], {}
+    for code, why in e["removed"].items():
+        if not any(b.code == code for b in bom):
+            continue
+        if len(why) < 3:
+            name = next(b.name for b in bom if b.code == code)
+            raise HTTPException(422, f"{name}: say why it is removed from the bill of materials.")
+    bom = [b for b in bom if b.code not in e["removed"]]
+    for line in bom:
+        if line.code in overrides:
+            try:
+                q = Decimal(str(overrides[line.code]))
+            except InvalidOperation:
+                raise HTTPException(422, f"{line.name}: enter a quantity.") from None
+            if q < 0:
+                raise HTTPException(422, f"{line.name}: quantity cannot be negative.")
+            if q != line.qty:
+                line.qty, line.basis = q, f"Changed by the engineer (suggested {line.qty})"
+    bom = [b for b in bom if b.qty > 0]
+    on_bom = {b.code for b in bom}
+    for a in e["added"]:
+        it = items_.get(a["code"])
+        if it is None:
+            raise HTTPException(422, f"{a['code']}: not an active item in the item master.")
+        if a["code"] in on_bom:
+            raise HTTPException(422, f"{it.name} is already on the bill of materials: change its quantity there.")
+        on_bom.add(a["code"])
+        basis = (f"Imported from {e['file']}" if e["source"] == "import" and e["file"] else "Added by the engineer") + \
+            (f": {a['note']}" if a["note"] else "")
+        bom.append(eng.BomLine(it.code, it.name, it.category, it.unit, a["qty"], it.unit_cost, basis))
+    return bom, overrides, e
 
 
 def _evaluate(s: Session, inp: eng.DesignInput, overrides: dict[str, Any],
@@ -508,6 +585,7 @@ def get_design(design_id: UUID, ctx: UserContext = Depends(user_context), s: Ses
 
 
 class DesignIn(BaseModel):
+    kind: str = Field(default="solar", pattern="^(solar|water|panels)$")
     inputs: dict[str, Any]
     bom_overrides: dict[str, Any] = {}
     bom_edits: dict[str, Any] | None = None
@@ -517,7 +595,7 @@ class DesignIn(BaseModel):
 @router.post("/designs/preview")
 def preview(body: DesignIn, ctx: UserContext = Depends(user_context), s: Session = Depends(tenant_db)) -> dict[str, Any]:
     """Results for inputs being edited, without saving: the screen calls this as the engineer types."""
-    results, bom = _evaluate(s, _inputs_from(body.inputs), body.bom_overrides, body.bom_edits)
+    _, results, bom = evaluate_kind(s, body.kind, body.inputs, body.bom_overrides, body.bom_edits)
     return vis.mask_design({"results": results, "bom": bom}, vis.level(s, ctx.principal))
 
 
@@ -526,12 +604,11 @@ def save_design(design_id: UUID, body: DesignIn, user: Principal = Depends(EDIT)
     r = _get_design(s, design_id)
     if r.status != "draft":
         raise HTTPException(409, "This revision is approved and locked. Start a new revision to change it.")
-    inp = _inputs_from(body.inputs)
     edits = body.bom_edits if body.bom_edits is not None else r.results.get("bom_edits")
-    results, bom = _evaluate(s, inp, body.bom_overrides, edits)
+    inputs, results, bom = evaluate_kind(s, r.kind, body.inputs, body.bom_overrides, edits)
     s.execute(text("UPDATE designs SET inputs = CAST(:i AS jsonb), results = CAST(:r AS jsonb), bom = CAST(:b AS jsonb), notes = :n, "
                    "updated_at = now() WHERE id = :id"),
-              {"id": design_id, "i": _json(_inputs_dict(inp)), "r": _json(results), "b": _json(bom), "n": body.notes.strip()})
+              {"id": design_id, "i": _json(inputs), "r": _json(results), "b": _json(bom), "n": body.notes.strip()})
     return vis.mask_design(_design_json(s, _get_design(s, design_id)), vis.level(s, user))
 
 
@@ -639,8 +716,7 @@ async def bom_import(design_id: UUID, file: UploadFile, apply: bool = Form(False
         else:
             edits = {**prev, "added": list(prev.get("added") or []) + good}
             overrides = dict(r.results.get("overrides", {}))
-        inp = _inputs_from(r.inputs)
-        results, bom = _evaluate(s, inp, overrides, edits)
+        _, results, bom = evaluate_kind(s, r.kind, r.inputs, overrides, edits)
         s.execute(text("UPDATE designs SET results = CAST(:r AS jsonb), bom = CAST(:b AS jsonb), updated_at = now() WHERE id = :id"),
                   {"id": design_id, "r": _json(results), "b": _json(bom)})
         log_activity(s, "opportunity", r.opportunity_id, "change",
@@ -666,6 +742,13 @@ def approve_design(design_id: UUID, user: Principal = Depends(EDIT), s: Session 
                       {"i": design_id, "u": user.email})
     except IntegrityError:
         raise HTTPException(409, "Another revision was approved at the same moment. Reload and try again.") from None
+    if r.kind != "solar":
+        cap = Decimal(r.results["capacity"])
+        what = f"{cap.normalize():f} KLD {r.results.get('process_label') or ''}".strip() if r.kind == "water" else f"{cap.normalize():f} sets"
+        if r.kind == "water":
+            s.execute(text("UPDATE opportunities SET capacity_kld = :k WHERE id = :o"), {"k": cap, "o": r.opportunity_id})
+        log_activity(s, "opportunity", r.opportunity_id, "change", f"Design {r.number} revision {r.revision} approved: {what}", user)
+        return vis.mask_design(_design_json(s, _get_design(s, design_id)), vis.level(s, user))
     dc = Decimal(r.results["dc_kwp"])
     before = Decimal(r.capacity_kwp)
     s.execute(text("UPDATE opportunities SET capacity_kwp = :k WHERE id = :o"), {"k": dc, "o": r.opportunity_id})
@@ -685,12 +768,13 @@ def revise_design(design_id: UUID, user: Principal = Depends(EDIT), s: Session =
     if s.execute(text("SELECT 1 FROM designs WHERE number = :n AND status = 'draft'"), {"n": r.number}).first():
         raise HTTPException(409, "A newer draft revision is already open.")
     rev = int(s.execute(text("SELECT max(revision) FROM designs WHERE number = :n"), {"n": r.number}).scalar_one()) + 1
-    results, bom = _evaluate(s, _inputs_from(r.inputs), dict(r.results.get("overrides", {})), r.results.get("bom_edits"))
+    _, results, bom = evaluate_kind(s, r.kind, r.inputs, dict(r.results.get("overrides", {})), r.results.get("bom_edits"))
     did: Any = s.execute(text(
-        "INSERT INTO designs (tenant_id, number, revision, opportunity_id, survey_id, inputs, results, bom, notes, created_by) "
-        "VALUES (current_setting('app.tenant_id')::uuid, :n, :rev, :o, :sv, CAST(:i AS jsonb), CAST(:r AS jsonb), CAST(:b AS jsonb), :nt, :by) RETURNING id"),
+        "INSERT INTO designs (tenant_id, number, revision, opportunity_id, survey_id, inputs, results, bom, notes, created_by, kind) "
+        "VALUES (current_setting('app.tenant_id')::uuid, :n, :rev, :o, :sv, CAST(:i AS jsonb), CAST(:r AS jsonb), CAST(:b AS jsonb), :nt, :by, :k) "
+        "RETURNING id"),
         {"n": r.number, "rev": rev, "o": r.opportunity_id, "sv": r.survey_id, "i": _json(r.inputs), "r": _json(results),
-         "b": _json(bom), "nt": r.notes, "by": user.email}).scalar_one()
+         "b": _json(bom), "nt": r.notes, "by": user.email, "k": r.kind}).scalar_one()
     log_activity(s, "opportunity", r.opportunity_id, "change", f"Design {r.number} revision {rev} started", user)
     return vis.mask_design(_design_json(s, _get_design(s, did)), vis.level(s, user))
 
@@ -702,4 +786,155 @@ def for_opportunity(opp_id: UUID, ctx: UserContext = Depends(user_context), s: S
     lvl = vis.level(s, ctx.principal)
     designs = [vis.mask_design(_design_summary(r), lvl) for r in s.execute(text(DESIGN_SQL + " WHERE d.opportunity_id = :o AND d.status <> 'superseded' "
                                                           "ORDER BY d.revision DESC"), {"o": opp_id})]
-    return {"surveys": surveys, "designs": designs, "can_edit": allows(ctx.levels, "engineering", "edit")}
+    kind = s.execute(text("SELECT kind FROM opportunities WHERE id = :o"), {"o": opp_id}).scalar_one_or_none() or "solar"
+    templates = [] if kind == "solar" else [_template_summary(t) for t in s.execute(text(
+        "SELECT * FROM bom_templates WHERE kind = :k AND active ORDER BY name"), {"k": kind})]
+    return {"surveys": surveys, "designs": designs, "can_edit": allows(ctx.levels, "engineering", "edit"), "kind": kind,
+            "templates": templates}
+
+
+# ---- water treatment and control panel designs, from a template ----------------------------------------------
+
+class TemplateDesignStart(BaseModel):
+    opportunity_id: UUID
+    template_id: UUID
+    capacity: Decimal | None = Field(default=None, gt=0, le=1000000)
+
+
+@router.post("/designs/from-template", status_code=201)
+def start_template_design(body: TemplateDesignStart, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    """A water treatment or control panel design: sized from the capacity, its bill of materials from a template."""
+    o = s.execute(text("SELECT id, kind, capacity_kld, title, stage FROM opportunities WHERE id = :o"), {"o": body.opportunity_id}).first()
+    if not o:
+        raise HTTPException(404, "Opportunity not found.")
+    if o.kind == "solar":
+        raise HTTPException(409, "A solar design starts from the approved site survey.")
+    if s.execute(text("SELECT 1 FROM designs WHERE opportunity_id = :o"), {"o": o.id}).first():
+        raise HTTPException(409, "This opportunity already has a design. Open it, or start a new revision from it.")
+    t = _template(s, str(body.template_id), o.kind)
+    cap = body.capacity or (Decimal(o.capacity_kld) if o.capacity_kld else None)
+    if cap is None:
+        raise HTTPException(422, "Enter the capacity." if o.kind == "water" else "Enter the number of sets.")
+    raw: dict[str, Any] = {"template_id": t.id, "capacity": str(cap)}
+    if o.kind == "water":
+        raw.update(water.DEFAULT_QUALITY.get(t.process or "", {}))
+    inputs, results, bom = evaluate_kind(s, o.kind, raw, {})
+    survey = s.execute(text("SELECT id FROM site_surveys WHERE opportunity_id = :o AND status = 'approved' ORDER BY created_at DESC LIMIT 1"),
+                       {"o": o.id}).scalar_one_or_none()
+    number = next_number(s, "DSN")
+    did: Any = s.execute(text(
+        "INSERT INTO designs (tenant_id, number, revision, opportunity_id, survey_id, inputs, results, bom, created_by, kind) "
+        "VALUES (current_setting('app.tenant_id')::uuid, :n, 1, :o, :sv, CAST(:i AS jsonb), CAST(:r AS jsonb), CAST(:b AS jsonb), :by, :k) RETURNING id"),
+        {"n": number, "o": o.id, "sv": survey, "i": _json(inputs), "r": _json(results), "b": _json(bom), "by": user.email, "k": o.kind}).scalar_one()
+    log_activity(s, "opportunity", o.id, "change", f"Design {number} started from the template {t.name}", user)
+    return vis.mask_design(_design_json(s, _get_design(s, did)), vis.level(s, user))
+
+
+# ---- bill of materials templates ------------------------------------------------------------------------------
+
+MANAGE = require_access("engineering", "manage")
+
+
+def _template_summary(r: Any) -> dict[str, Any]:
+    return {"id": str(r.id), "kind": r.kind, "name": r.name, "description": r.description, "process": r.process,
+            "process_label": water.PROCESSES.get(r.process or "", None),
+            "min_capacity": str(r.min_capacity) if r.min_capacity is not None else None,
+            "max_capacity": str(r.max_capacity) if r.max_capacity is not None else None, "lines": len(r.lines), "active": r.active,
+            "updated_at": r.updated_at.isoformat()}
+
+
+@router.get("/bom-templates")
+def bom_templates(kind: str | None = None, s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    rows = s.execute(text("SELECT * FROM bom_templates WHERE (CAST(:k AS text) IS NULL OR kind = :k) ORDER BY kind, active DESC, name"),
+                     {"k": kind}).all()
+    return {"templates": [_template_summary(r) for r in rows], "processes": water.PROCESSES, "bases": water.BASES,
+            "kinds": {"water": "Water treatment", "panels": "Control panels", "solar": "Solar"}}
+
+
+@router.get("/bom-templates/{tid}")
+def bom_template_detail(tid: UUID, s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    r = s.execute(text("SELECT * FROM bom_templates WHERE id = :i"), {"i": tid}).first()
+    if not r:
+        raise HTTPException(404, "Template not found.")
+    items_ = {i.code: i for i in s.execute(text("SELECT code, name, unit, category, unit_cost, active FROM items"))}
+    lines = [{**x, "name": items_[x["item_code"]].name if x["item_code"] in items_ else x["item_code"],
+              "unit": items_[x["item_code"]].unit if x["item_code"] in items_ else "",
+              "retired": x["item_code"] not in items_ or not items_[x["item_code"]].active} for x in r.lines]
+    return {**_template_summary(r), "lines": lines, "line_count": len(lines)}
+
+
+class TemplateIn(BaseModel):
+    kind: str = Field(pattern="^(water|panels|solar)$")
+    name: str = Field(min_length=3, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    process: str | None = Field(default=None, max_length=20)
+    min_capacity: Decimal | None = Field(default=None, ge=0)
+    max_capacity: Decimal | None = Field(default=None, ge=0)
+    lines: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    active: bool = True
+
+
+def _clean_template(s: Session, body: TemplateIn) -> dict[str, Any]:
+    if body.kind == "water" and body.process not in water.PROCESSES:
+        raise HTTPException(422, "Choose the treatment process.")
+    if body.min_capacity is not None and body.max_capacity is not None and body.max_capacity < body.min_capacity:
+        raise HTTPException(422, "The largest capacity is smaller than the smallest.")
+    allowed = set(water.BASES) if body.kind == "water" else {"fixed", "per_set"}
+    active = {r.code for r in s.execute(text("SELECT code FROM items WHERE active"))}
+    lines, seen = [], set()
+    for i, x in enumerate(body.lines, 1):
+        code = re.sub(r"\s", "", str(x.get("item_code") or "")).upper()
+        if not code:
+            continue
+        if code not in active:
+            raise HTTPException(422, f"Line {i}: {code} is not an active item in the item master.")
+        if code in seen:
+            raise HTTPException(422, f"{code} is in the template twice. Use one line.")
+        seen.add(code)
+        basis = str(x.get("basis") or "fixed")
+        if basis not in allowed:
+            raise HTTPException(422, f"Line {i}: choose how the quantity is worked out.")
+        try:
+            q = Decimal(str(x.get("qty")))
+        except InvalidOperation:
+            raise HTTPException(422, f"Line {i}: enter a quantity.") from None
+        if not q.is_finite() or q <= 0:
+            raise HTTPException(422, f"Line {i}: the quantity must be more than zero.")
+        lines.append({"item_code": code, "basis": basis, "qty": f"{q.normalize():f}", "round_up": bool(x.get("round_up", True)),
+                      "note": " ".join(str(x.get("note") or "").split())[:200]})
+    if not lines:
+        raise HTTPException(422, "Add at least one line.")
+    return {"kind": body.kind, "name": " ".join(body.name.split()), "description": body.description.strip(),
+            "process": body.process if body.kind == "water" else None, "min": body.min_capacity, "max": body.max_capacity,
+            "lines": lines, "active": body.active}
+
+
+@router.post("/bom-templates", status_code=201)
+def create_template(body: TemplateIn, user: Principal = Depends(MANAGE), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    f = _clean_template(s, body)
+    if s.execute(text("SELECT 1 FROM bom_templates WHERE lower(name) = lower(:n)"), {"n": f["name"]}).first():
+        raise HTTPException(409, "A template with this name already exists.")
+    tid: Any = s.execute(text(
+        "INSERT INTO bom_templates (tenant_id, kind, name, description, process, min_capacity, max_capacity, lines, active, created_by) "
+        "VALUES (current_setting('app.tenant_id')::uuid, :k, :n, :d, :p, :mn, :mx, CAST(:l AS jsonb), :a, :by) RETURNING id"),
+        {"k": f["kind"], "n": f["name"], "d": f["description"], "p": f["process"], "mn": f["min"], "mx": f["max"],
+         "l": _json(f["lines"]), "a": f["active"], "by": user.email}).scalar_one()
+    return bom_template_detail(tid, s)
+
+
+@router.put("/bom-templates/{tid}")
+def update_template(tid: UUID, body: TemplateIn, user: Principal = Depends(MANAGE), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    r = s.execute(text("SELECT kind FROM bom_templates WHERE id = :i"), {"i": tid}).first()
+    if not r:
+        raise HTTPException(404, "Template not found.")
+    if r.kind != body.kind:
+        raise HTTPException(409, "A template keeps its kind. Make a new one instead.")
+    f = _clean_template(s, body)
+    if s.execute(text("SELECT 1 FROM bom_templates WHERE lower(name) = lower(:n) AND id <> :i"), {"n": f["name"], "i": tid}).first():
+        raise HTTPException(409, "A template with this name already exists.")
+    # Designs keep the lines they were made with: a changed template affects designs saved after the change.
+    s.execute(text("UPDATE bom_templates SET name = :n, description = :d, process = :p, min_capacity = :mn, max_capacity = :mx, "
+                   "lines = CAST(:l AS jsonb), active = :a, updated_by = :by, updated_at = now() WHERE id = :i"),
+              {"i": tid, "n": f["name"], "d": f["description"], "p": f["process"], "mn": f["min"], "mx": f["max"],
+               "l": _json(f["lines"]), "a": f["active"], "by": user.email})
+    return bom_template_detail(tid, s)

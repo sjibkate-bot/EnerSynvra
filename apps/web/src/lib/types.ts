@@ -5,6 +5,8 @@ export type Project = {
   customer: string;
   city: string;
   capacity_kwp: string;
+  kind?: string;
+  capacity_kld?: string | null;
   stage: string;
   contract_value: string;
   // Costs are null for roles that see margin % only; margins too for roles that see prices only.

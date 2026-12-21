@@ -1,10 +1,11 @@
+import { Kind, capacityText } from "../../lib/engineering";
 import { FormEvent, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "../../components/Dialog";
 import { ApiError, api } from "../../lib/api";
 import { Quote, QuoteStatus, QuoteSummary, quotePill, useCommercialSetup } from "../../lib/commercial";
-import { date, inrCompact, kwp } from "../../lib/format";
+import { date, inrCompact } from "../../lib/format";
 import { useInbox } from "../../lib/approvals";
 import { LoadError, Loading } from "../Dashboard";
 
@@ -61,7 +62,7 @@ export function QuoteList() {
                       <tr key={x.id} className="clickable" onClick={() => navigate(`/app/commercial/quotes/${x.id}`)}>
                         <td className="nowrap"><Link to={`/app/commercial/quotes/${x.id}`} onClick={(e) => e.stopPropagation()}>{x.number}</Link><span className="sub">Revision {x.revision}</span></td>
                         <td>{x.customer}<span className="sub">{x.opportunity} · {x.city}</span></td>
-                        <td className="r nowrap">{kwp(x.dc_kwp)}</td>
+                        <td className="r nowrap">{capacityText(x)}{x.process_label && <span className="sub">{x.process_label}</span>}</td>
                         <td className="r nowrap">{inrCompact(x.price)}<span className="sub">{inrCompact(x.total)} with GST</span></td>
                         {setup.data?.visibility !== "prices" &&
                           <td className={`r nowrap${x.below_floor ? " bad-text" : ""}`}>{x.margin_pct}%{x.below_floor && <span className="sub bad-text">Under the floor</span>}</td>}
@@ -81,7 +82,7 @@ export function QuoteList() {
   );
 }
 
-type Ready = { id: string; label: string; design: string; dc_kwp: string; bom_total: string | null };
+type Ready = { id: string; label: string; design: string; dc_kwp: string; kind?: Kind; capacity?: string | null; bom_total: string | null };
 
 export function StartQuoteDialog({ onClose, onDone, designId }: { onClose: () => void; onDone: (q: Quote) => void; designId?: string }) {
   const qc = useQueryClient();
@@ -107,7 +108,7 @@ export function StartQuoteDialog({ onClose, onDone, designId }: { onClose: () =>
             <option value="">Choose…</option>
             {ready.data?.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
-          {chosen && <span className="field-hint">{chosen.design}: {kwp(chosen.dc_kwp)}{chosen.bom_total && <>, material and installation {inrCompact(chosen.bom_total)}</>}</span>}
+          {chosen && <span className="field-hint">{chosen.design}: {capacityText(chosen)}{chosen.bom_total && <>, material and installation {inrCompact(chosen.bom_total)}</>}</span>}
           {ready.data?.length === 0 && <span className="field-hint">No approved design is waiting for a quotation. Approve a design in Survey & engineering first.</span>}
         </label>
         <p className="fine">Lines and costs come from the design. Prices start at the company's standard margin; you can change them before finalising.</p>

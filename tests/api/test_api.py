@@ -37,8 +37,8 @@ def test_endpoints_need_a_token(client):
 def test_dashboard_figures(client):
     d = client.get("/api/dashboard", headers=login(client)).json()
     k = d["kpis"]
-    assert k["active_projects"] == 5 and k["projects_at_risk"] == 1
-    assert k["pipeline_count"] == 12
+    assert k["active_projects"] == 6 and k["projects_at_risk"] == 1
+    assert k["pipeline_count"] == 13
     assert d["ledger_balanced"] is True
     assert [p["code"] for p in d["projects"] if p["at_risk"]] == ["PRJ-004"]
 

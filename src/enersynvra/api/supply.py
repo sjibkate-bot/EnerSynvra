@@ -572,3 +572,17 @@ class RetentionIn(BaseModel):
 def release_retention(wid: str, body: RetentionIn, user: Principal = Depends(FIN_EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
     from ..supply import workorders
     return _run(lambda: workorders.release_retention(s, _poster(s, user), wid, user.email, body.note))
+
+
+class FromTemplateIn(BaseModel):
+    template_id: str = Field(max_length=40)
+    capacity: str = Field(max_length=20)
+
+
+@router.post("/projects/{code}/materials/from-template")
+def materials_from_template(code: str, body: FromTemplateIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    """Start the materials list of a project with no design from a bill of materials template."""
+    def go() -> dict[str, Any]:
+        proc.start_from_template(s, code, body.template_id, body.capacity, user.email)
+        return project(code, user, s)
+    return _run(go)

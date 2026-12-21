@@ -397,9 +397,24 @@ def disqualify(lead_id: UUID, body: DisqualifyIn, _: Principal = Depends(EDIT),
     return _lead_json(s, _get_lead(s, lead_id))
 
 
+KINDS = {"solar": "Solar", "water": "Water treatment", "panels": "Control panels"}
+
+
+def _check_capacity(kind: str, kwp: Decimal, kld: Decimal | None, value: Decimal | None) -> None:
+    """Solar is sized in kWp, water treatment in KLD; control panels have no single capacity, so their value is needed."""
+    if kind == "solar" and kwp <= 0:
+        raise HTTPException(422, "Enter the capacity in kWp.")
+    if kind == "water" and not kld:
+        raise HTTPException(422, "Enter the capacity in KLD (kilolitres a day).")
+    if kind != "solar" and not value:
+        raise HTTPException(422, "Enter the expected value of the deal.")
+
+
 class QualifyIn(BaseModel):
     title: str = Field(min_length=3, max_length=200)
-    capacity_kwp: Decimal = Field(gt=0, le=100000)
+    kind: str = Field(default="solar", pattern="^(solar|water|panels)$")
+    capacity_kwp: Decimal = Field(default=Decimal(0), ge=0, le=100000)
+    capacity_kld: Decimal | None = Field(default=None, gt=0, le=1000000)
     value_inr: Decimal | None = Field(default=None, gt=0)
     expected_close: date | None = None
     owner: str | None = None
@@ -424,12 +439,14 @@ def qualify(lead_id: UUID, body: QualifyIn, user: Principal = Depends(EDIT),
             {"n": lead.company_name, "g": lead.gstin, "c": lead.city, "st": lead.state, "seg": lead.industry,
              "t": lead.tariff_category, "l": lead.sanctioned_load_kva, "b": lead.monthly_bill_inr, "ph": lead.phone,
              "em": lead.email, "cn": lead.contact_name, "ct": lead.customer_type, "pt": lead.property_type}).scalar_one()
+    _check_capacity(body.kind, body.capacity_kwp, body.capacity_kld, body.value_inr)
     value = body.value_inr or (body.capacity_kwp * sizing.INDICATIVE_COST_INR_PER_KWP)
     owner = body.owner or lead.owner
     opp_id: UUID = s.execute(text(
-        "INSERT INTO opportunities (tenant_id, party_id, title, stage, capacity_kwp, value_inr, probability, owner, expected_close) "
-        "VALUES (current_setting('app.tenant_id')::uuid, :p, :t, 'lead', :k, :v, :pr, :o, :ec) RETURNING id"),
-        {"p": party_id, "t": body.title.strip(), "k": body.capacity_kwp, "v": value,
+        "INSERT INTO opportunities (tenant_id, party_id, title, stage, capacity_kwp, value_inr, probability, owner, expected_close, "
+        "kind, capacity_kld) VALUES (current_setting('app.tenant_id')::uuid, :p, :t, 'lead', :k, :v, :pr, :o, :ec, :kind, :kld) RETURNING id"),
+        {"p": party_id, "t": body.title.strip(), "k": body.capacity_kwp if body.kind == "solar" else 0, "v": value,
+         "kind": body.kind, "kld": body.capacity_kld if body.kind == "water" else None,
          "pr": setup.load(s).probability["lead"], "o": owner, "ec": body.expected_close}).scalar_one()
     s.execute(text(
         "INSERT INTO opportunity_stage_history (tenant_id, opportunity_id, from_stage, to_stage, note, changed_by) "
@@ -444,7 +461,7 @@ def qualify(lead_id: UUID, body: QualifyIn, user: Principal = Depends(EDIT),
 
 OPP_SQL = (
     "SELECT o.id, o.title, pa.id AS party_id, pa.name AS customer, pa.city, pa.segment, o.stage, o.capacity_kwp, o.value_inr, "
-    "o.probability, o.owner, o.expected_close, o.stage_changed_at, o.lost_reason, o.created_at "
+    "o.probability, o.owner, o.expected_close, o.stage_changed_at, o.lost_reason, o.created_at, o.kind, o.capacity_kld "
     "FROM opportunities o JOIN parties pa ON pa.id = o.party_id"
 )
 
@@ -457,7 +474,8 @@ def _opp_json(r: Any, now: datetime) -> dict[str, Any]:
         "city": m["city"], "segment": m["segment"], "stage": m["stage"], "stage_label": pipeline.STAGE_LABELS[m["stage"]],
         "capacity_kwp": _d(m["capacity_kwp"]), "value": _d(value), "probability": m["probability"],
         "weighted_value": _d(pipeline.weighted(value, m["probability"])), "owner": m["owner"],
-        "size_tier": segments.size_tier(Decimal(m["capacity_kwp"])),
+        "size_tier": segments.size_tier(Decimal(m["capacity_kwp"])) if m["kind"] == "solar" else None,
+        "kind": m["kind"], "kind_label": KINDS[m["kind"]], "capacity_kld": _d(m["capacity_kld"]) if m["capacity_kld"] is not None else None,
         "expected_close": m["expected_close"].isoformat() if m["expected_close"] else None,
         "days_in_stage": max((now - m["stage_changed_at"]).days, 0), "lost_reason": m["lost_reason"],
     }
@@ -485,29 +503,37 @@ def get_opportunity(opp_id: UUID, s: Session = Depends(tenant_db)) -> dict[str, 
 
 class OppEdit(BaseModel):
     title: str = Field(min_length=3, max_length=200)
-    capacity_kwp: Decimal = Field(gt=0, le=100000)
+    capacity_kwp: Decimal = Field(default=Decimal(0), ge=0, le=100000)
+    capacity_kld: Decimal | None = Field(default=None, gt=0, le=1000000)
     value_inr: Decimal = Field(gt=0)
     expected_close: date | None = None
     owner: str = Field(min_length=2, max_length=120)
 
 
-OPP_FIELD_LABELS = {"title": "Title", "capacity_kwp": "Capacity (kWp)", "value_inr": "Value (₹)",
+OPP_FIELD_LABELS = {"title": "Title", "capacity_kwp": "Capacity (kWp)", "capacity_kld": "Capacity (KLD)", "value_inr": "Value (₹)",
                     "expected_close": "Expected close", "owner": "Owner"}
 
 
 @router.put("/opportunities/{opp_id}")
 def update_opportunity(opp_id: UUID, body: OppEdit, user: Principal = Depends(EDIT),
                        s: Session = Depends(tenant_db)) -> dict[str, Any]:
-    cur = s.execute(text("SELECT title, capacity_kwp, value_inr, expected_close, owner, stage FROM opportunities "
+    cur = s.execute(text("SELECT title, capacity_kwp, capacity_kld, value_inr, expected_close, owner, stage, kind FROM opportunities "
                          "WHERE id = :i FOR UPDATE"), {"i": opp_id}).first()
     if not cur:
         raise HTTPException(404, "Opportunity not found.")
     if cur.stage not in pipeline.OPEN_STAGES:
         raise HTTPException(409, f"This opportunity is {pipeline.STAGE_LABELS[cur.stage].lower()} and can no longer be edited.")
-    changes = _changes(dict(cur._mapping), body.model_dump(), OPP_FIELD_LABELS)
+    _check_capacity(cur.kind, body.capacity_kwp, body.capacity_kld, body.value_inr)
+    new = body.model_dump()
+    if cur.kind != "solar":
+        new["capacity_kwp"] = Decimal(0)
+    if cur.kind != "water":
+        new["capacity_kld"] = None
+    before = {k: v for k, v in dict(cur._mapping).items() if k not in ("stage", "kind")}
+    changes = _changes(before, new, OPP_FIELD_LABELS)
     if changes:
-        s.execute(text("UPDATE opportunities SET title = :title, capacity_kwp = :capacity_kwp, value_inr = :value_inr, "
-                       "expected_close = :expected_close, owner = :owner WHERE id = :i"), {**body.model_dump(), "i": opp_id})
+        s.execute(text("UPDATE opportunities SET title = :title, capacity_kwp = :capacity_kwp, capacity_kld = :capacity_kld, "
+                       "value_inr = :value_inr, expected_close = :expected_close, owner = :owner WHERE id = :i"), {**new, "i": opp_id})
         log_activity(s, "opportunity", opp_id, "change", "; ".join(changes), user)
     return get_opportunity(opp_id, s)
 

@@ -7,7 +7,7 @@ import { ViewSwitch, useView } from "../../components/ViewSwitch";
 import { Dialog } from "../../components/Dialog";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
-import { Duplicate, Lead, statusLabel, useMeta } from "../../lib/crm";
+import { Duplicate, KIND_OPTIONS, Lead, statusLabel, useMeta } from "../../lib/crm";
 import { ago, followUp, inrCompact, kwp } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 import { CrmHeader } from "./CrmTabs";
@@ -251,6 +251,8 @@ export function QualifyDialog({ lead, onClose, onDone }: { lead: Lead; onClose: 
   const qc = useQueryClient();
   const [title, setTitle] = useState(lead.customer_type === "individual" ? `${lead.property_label ?? "Home"} rooftop solar` : "Rooftop solar");
   const [capacity, setCapacity] = useState(lead.estimated_kwp ? String(Number(lead.estimated_kwp)) : "");
+  const [kind, setKind] = useState("solar");
+  const [kld, setKld] = useState("");
   const [value, setValue] = useState("");
   const [close, setClose] = useState("");
   const [owner, setOwner] = useState(lead.owner);
@@ -261,12 +263,13 @@ export function QualifyDialog({ lead, onClose, onDone }: { lead: Lead; onClose: 
     .filter(([, v]) => v)).toString();
   const dups = useQuery({ queryKey: ["dups", params], queryFn: () => api<Duplicate[]>(`/api/crm/duplicates?${params}`) });
   const customers = (dups.data ?? []).filter((d) => d.kind === "customer");
-  const indicative = Number(capacity || 0) * 42000;
+  const indicative = kind === "solar" ? Number(capacity || 0) * 42000 : 0;
 
   const go = useMutation({
     mutationFn: () => api(`/api/crm/leads/${lead.id}/qualify`, {
       method: "POST",
-      body: JSON.stringify({ title, capacity_kwp: capacity, value_inr: value || null, expected_close: close || null, owner,
+      body: JSON.stringify({ title, kind, capacity_kwp: kind === "solar" ? capacity : "0", capacity_kld: kind === "water" ? kld || null : null,
+                             value_inr: value || null, expected_close: close || null, owner,
                              existing_customer_id: link || null }),
     }),
     onSuccess: () => {
@@ -290,10 +293,17 @@ export function QualifyDialog({ lead, onClose, onDone }: { lead: Lead; onClose: 
         <p className="muted">This creates the opportunity{link ? "" : " and the customer record"} and moves it into the sales pipeline.</p>
         <label className="field"><span className="field-label">Opportunity title</span><input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={3} /></label>
         <div className="form-grid">
-          <label className="field"><span className="field-label">Capacity (kWp)</span><input inputMode="decimal" value={capacity} onChange={(e) => setCapacity(e.target.value)} required /></label>
+          <label className="field"><span className="field-label">What it is for</span>
+            <select value={kind} onChange={(e) => { setKind(e.target.value); if (e.target.value !== "solar" && title === "Rooftop solar") setTitle(e.target.value === "water" ? "Effluent treatment plant" : "Control panels"); }}>
+              {KIND_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select></label>
+          {kind === "solar" && <label className="field"><span className="field-label">Capacity (kWp)</span><input inputMode="decimal" value={capacity} onChange={(e) => setCapacity(e.target.value)} required /></label>}
+          {kind === "water" && <label className="field"><span className="field-label">Capacity (KLD)</span>
+            <input inputMode="decimal" value={kld} onChange={(e) => setKld(e.target.value)} required />
+            <span className="field-hint">Kilolitres a day of water or effluent to treat.</span></label>}
           <label className="field"><span className="field-label">Deal value (₹)</span>
-            <input inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Leave blank for indicative" />
-            <span className="field-hint">{indicative ? `Indicative: ${inrCompact(indicative)} at ₹42,000 per kWp.` : "Indicative: ₹42,000 per kWp."}</span>
+            <input inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === "solar" ? "Leave blank for indicative" : ""} required={kind !== "solar"} />
+            <span className="field-hint">{kind !== "solar" ? "Your estimate until the design is priced." : indicative ? `Indicative: ${inrCompact(indicative)} at ₹42,000 per kWp.` : "Indicative: ₹42,000 per kWp."}</span>
           </label>
           <label className="field"><span className="field-label">Expected close</span><input type="date" value={close} onChange={(e) => setClose(e.target.value)} /></label>
           <label className="field"><span className="field-label">Owner</span>

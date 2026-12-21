@@ -592,7 +592,10 @@ export function ProjectProcurementPage() {
         <div className="panel-head"><h2 id="mat-h">Materials list</h2><span className="aside">{p.materials.length} lines</span></div>
         <div className="panel-body">
           {p.materials.length === 0 ? (
-            <p className="empty">{p.has_bom_source ? "The bill of materials will appear here." : "This project was set up without a bill of materials. Request the material it needs; approved lines appear here and can be ordered."}</p>
+            <>
+              <p className="empty">{p.has_bom_source ? "The bill of materials will appear here." : "This project was set up without a bill of materials. Request the material it needs; approved lines appear here and can be ordered."}</p>
+              {canOrder && !p.has_bom_source && <StartFromTemplate code={p.code} list={p.templates ?? []} capacity={p.capacity_kld ?? undefined} onDone={setNotice} />}
+            </>
           ) : (
             <div className="table-wrap">
               <table className="data">
@@ -878,5 +881,35 @@ function PlanPanel({ plan: x }: { plan: Plan }) {
       <Kpi label="Expected in all" value={inrCompact(x.expected)} tone={over > 0 ? "bad" : undefined}
            sub={`${over > 0 ? "+" : over < 0 ? "−" : ""}${over ? inrCompact(Math.abs(over)) + " against the bill of materials" : "Same as the bill of materials"}; ${x.lines_received} of ${x.lines} lines received`} />
     </section>
+  );
+}
+
+/** A project set up without a design: start its materials list from a water treatment or panel template. */
+function StartFromTemplate({ code, list, capacity, onDone }: {
+  code: string; list: { id: string; kind: string; name: string }[]; capacity?: string; onDone: (t: string) => void;
+}) {
+  const qc = useQueryClient();
+  const [tid, setTid] = useState("");
+  const [cap, setCap] = useState(capacity ? String(Number(capacity)) : "");
+  const [error, setError] = useState<string | null>(null);
+  const m = useMutation({
+    mutationFn: () => api(`/api/supply/projects/${code}/materials/from-template`, { method: "POST", body: JSON.stringify({ template_id: tid, capacity: cap }) }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["supply"] }); onDone("Materials list started from the template. Adjust it with a materials change order if the plant differs."); },
+    onError: (e) => setError(e instanceof ApiError ? e.message : "The list could not be started."),
+  });
+  if (list.length === 0) return null;
+  const chosen = list.find((x) => x.id === tid);
+  return (
+    <form className="inline-form" style={{ marginTop: 12, flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); setError(null); m.mutate(); }}>
+      <span className="muted">Or start it from a template:</span>
+      <select aria-label="Template" value={tid} onChange={(e) => setTid(e.target.value)} required>
+        <option value="">Choose a template</option>
+        {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+      <input aria-label={chosen?.kind === "panels" ? "Number of panels" : "Capacity in KLD"} inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)}
+             placeholder={chosen?.kind === "panels" ? "Panels" : "KLD"} required style={{ width: 90 }} />
+      <button className="btn btn-small btn-primary" disabled={m.isPending || !tid || !cap}>Start the list</button>
+      {error && <span className="bad-text" role="alert">{error}</span>}
+    </form>
   );
 }

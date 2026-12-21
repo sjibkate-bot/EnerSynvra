@@ -88,6 +88,7 @@ export default function QuoteDetail() {
   const totals = live?.totals ?? x.totals;
   const lines = live?.lines ?? x.lines;
   const sav = live?.savings ?? x.savings;
+  const solar = (x.design.kind ?? "solar") === "solar";
   const latest = x.revisions[0]?.id === x.id;
   const hasOpen = x.revisions.some((r) => r.status === "draft" || r.status === "pending_approval");
   const ap = x.approval;
@@ -169,7 +170,9 @@ export default function QuoteDetail() {
 
       <section className="panel kpis" aria-label="Quotation totals" aria-live="polite">
         <div className="kpi"><div className="kpi-label">Price before GST</div><div className="kpi-value">{inrCompact(totals.price)}</div>
-          <div className="kpi-sub">₹{(Number(totals.price) / (Number(x.design.dc_kwp) * 1000)).toFixed(2)} per Wp · {kwp(x.design.dc_kwp)}</div></div>
+          <div className="kpi-sub">{solar ? <>₹{(Number(totals.price) / (Number(x.design.dc_kwp) * 1000)).toFixed(2)} per Wp · {kwp(x.design.dc_kwp)}</>
+            : x.design.kind === "water" ? <>{inr(String(Number(totals.price) / Math.max(Number(x.design.capacity ?? 1), 1)))} per KLD · {Number(x.design.capacity ?? 0).toLocaleString("en-IN")} KLD</>
+            : <>{Number(x.design.capacity ?? 0).toLocaleString("en-IN")} panels</>}</div></div>
         {seesCost && <div className="kpi"><div className="kpi-label">Cost</div><div className="kpi-value">{inrCompact(totals.cost ?? "0")}</div><div className="kpi-sub">From the design and added lines</div></div>}
         {seesMargin ? (
           <div className={`kpi${totals.below_floor ? " kpi-bad" : ""}`}>
@@ -273,7 +276,7 @@ export default function QuoteDetail() {
           </section>
 
           <AddressPanel draft={draft} quote={x} setup={st} editable={editable} onChange={(fn) => edit(fn)} />
-          <FreightPanel freight={draft.freight} saved={live?.freight ?? x.freight} setup={st} editable={editable} seesCost={seesCost}
+          <FreightPanel freight={draft.freight} saved={live?.freight ?? x.freight} setup={st} editable={editable} seesCost={seesCost} solar={solar}
                         onChange={(f) => edit((d) => { d.freight = f; })} />
 
           <section className="panel" aria-labelledby="qt-terms">
@@ -347,14 +350,29 @@ export default function QuoteDetail() {
                 <label className="field"><span className="field-label">Valid until</span>
                   <input type="date" value={draft.valid_until} disabled={!editable} onChange={(e) => edit((d) => { d.valid_until = e.target.value; })} />
                 </label>
-                <label className="field"><span className="field-label">Customer's tariff (₹ per kWh)</span>
+                {solar && <label className="field"><span className="field-label">Customer's tariff (₹ per kWh)</span>
                   <input inputMode="decimal" value={draft.tariff_per_kwh} disabled={!editable} onChange={(e) => edit((d) => { d.tariff_per_kwh = e.target.value; })} />
                   <span className="field-hint">From their electricity bill; used for the savings on the proposal.</span>
-                </label>
+                </label>}
               </div>
             </div>
           </section>
 
+          {!sav && (
+          <section className="panel" aria-labelledby="qt-sav">
+            <div className="panel-head"><h2 id="qt-sav">The plant</h2></div>
+            <div className="panel-body">
+              <dl className="statement statement-wrap">
+                <div><dt>{x.design.kind === "water" ? "Capacity" : "Panels"}</dt><dd>{Number(x.design.capacity ?? 0).toLocaleString("en-IN")}{x.design.kind === "water" ? " KLD" : ""}</dd></div>
+                {x.design.process_label && <div><dt>Process</dt><dd>{x.design.process_label}</dd></div>}
+                {x.design.flow_m3h && <div><dt>Design flow</dt><dd>{x.design.flow_m3h} m³/h</dd></div>}
+                {x.design.standard && <div><dt>Treated to</dt><dd>{x.design.standard}</dd></div>}
+                {x.design.template && <div><dt>Template</dt><dd>{x.design.template}</dd></div>}
+              </dl>
+            </div>
+          </section>
+          )}
+          {sav && (
           <section className="panel" aria-labelledby="qt-sav">
             <div className="panel-head"><h2 id="qt-sav">What the customer saves</h2></div>
             <div className="panel-body">
@@ -366,6 +384,7 @@ export default function QuoteDetail() {
               <p className="fine" style={{ marginTop: 8 }}>On the total with GST, before any tax benefit or tariff rise.</p>
             </div>
           </section>
+          )}
 
           <section className="panel" aria-labelledby="qt-int">
             <div className="panel-head"><h2 id="qt-int">Note for the approver</h2></div>
@@ -508,8 +527,8 @@ function AddressPanel({ draft, quote, setup, editable, onChange }: {
   );
 }
 
-function FreightPanel({ freight, saved, setup, editable, seesCost, onChange }: {
-  freight: Freight; saved: Freight; setup: CommercialSetup; editable: boolean; seesCost: boolean; onChange: (f: Freight) => void;
+function FreightPanel({ freight, saved, setup, editable, seesCost, solar, onChange }: {
+  freight: Freight; saved: Freight; setup: CommercialSetup; editable: boolean; seesCost: boolean; solar: boolean; onChange: (f: Freight) => void;
 }) {
   const modes = Object.entries(setup.freight_modes) as [FreightMode, string][];
   const help: Record<FreightMode, string> = {
@@ -533,7 +552,7 @@ function FreightPanel({ freight, saved, setup, editable, seesCost, onChange }: {
           {seesCost && (
             <label className="field"><span className="field-label">Estimated freight cost (₹)</span>
               <input inputMode="decimal" value={freight.amount ?? ""} disabled={!editable} onChange={(e) => onChange({ ...freight, amount: e.target.value })} />
-              <span className="field-hint">Started from the company's rate per kWp; change it if you have a transporter's quote.</span>
+              <span className="field-hint">{solar ? "Started from the company's rate per kWp; change it" : "Enter the delivery cost"} if you have a transporter's quote.</span>
             </label>
           )}
           {freight.mode === "line" && (

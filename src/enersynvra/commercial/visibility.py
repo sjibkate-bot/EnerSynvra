@@ -62,11 +62,11 @@ def mask_design(d: dict[str, Any], lvl: str) -> dict[str, Any]:
     d["visibility"] = lvl
     if lvl == "full":
         return d
-    for k in ("bom_total", "cost_per_wp"):
+    for k in ("bom_total", "cost_per_wp", "cost_per_unit"):
         if k in d:
             d[k] = None
     if "results" in d:
-        d["results"] = {**d["results"], "bom_total": None, "cost_per_wp": None}
+        d["results"] = {**d["results"], "bom_total": None, "cost_per_wp": None, "cost_per_unit": None}
     if "bom" in d:
         d["bom"] = [{**b, "unit_cost": None, "amount": None} for b in d["bom"]]
     return d

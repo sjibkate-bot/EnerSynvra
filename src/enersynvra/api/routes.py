@@ -107,7 +107,7 @@ def change_password(body: PasswordIn, ctx: UserContext = Depends(user_context), 
 def _projects(s: Session) -> list[dict[str, Any]]:
     rows = s.execute(text(
         "SELECT p.code, p.name, pa.name, p.city, p.capacity_kwp, p.stage, p.contract_value, p.budget_cost, "
-        "p.actual_cost, p.committed_cost, p.estimate_to_complete, p.billed, p.collected, p.target_commissioning "
+        "p.actual_cost, p.committed_cost, p.estimate_to_complete, p.billed, p.collected, p.target_commissioning, p.kind, p.capacity_kld "
         "FROM projects p JOIN parties pa ON pa.id = p.party_id ORDER BY p.code"
     )).all()
     # What each customer still owes comes from the finance documents, so Projects, Home and Finance agree.
@@ -127,6 +127,7 @@ def _projects(s: Session) -> list[dict[str, Any]]:
             "budget_margin_pct": _d(budget_margin), "forecast_margin_pct": _d(forecast_margin),
             "forecast_margin": _d(contract - eac), "billed": _d(r[11]), "collected": _d(r[12]),
             "receivable": _d(owed.get(r[0], Decimal(0))), "target_commissioning": r[13].isoformat(),
+            "kind": r[14], "capacity_kld": _d(r[15]) if r[15] is not None else None,
             "at_risk": forecast_margin < MARGIN_RISK_PCT,
         })
     return out

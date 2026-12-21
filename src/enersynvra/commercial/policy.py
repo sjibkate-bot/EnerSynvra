@@ -21,6 +21,24 @@ DEFAULT_TERMS = [
 DEFAULT_NOTE = ("Prices are in Indian rupees. GST is charged at the rate shown. Net-metering approval fees payable to the "
                 "DISCOM are at actuals. Modules carry the manufacturer's performance warranty; workmanship is warranted for 5 years.")
 
+# Water treatment plants and control panels are billed differently from solar: no modules, no net meter.
+KIND_TERMS = {
+    "water": [{"label": "Advance with the purchase order", "percent": "30"},
+              {"label": "On delivery of equipment to site", "percent": "40"},
+              {"label": "On completion of erection", "percent": "20"},
+              {"label": "On commissioning and handing over", "percent": "10"}],
+    "panels": [{"label": "Advance with the purchase order", "percent": "30"},
+               {"label": "On factory acceptance test", "percent": "60"},
+               {"label": "On delivery and installation", "percent": "10"}],
+}
+KIND_NOTES = {
+    "water": ("Prices are in Indian rupees. GST is charged at the rate shown. Civil works are as listed; Pollution Control Board fees "
+              "and consents are in the customer's scope unless listed. Treated water quality assumes the inlet analysis provided. "
+              "Equipment carries the manufacturer's warranty; workmanship is warranted for 12 months from commissioning."),
+    "panels": ("Prices are in Indian rupees. GST is charged at the rate shown. Panels are built to the approved drawing; changes after "
+               "approval are charged. Switchgear carries the manufacturer's warranty; workmanship is warranted for 12 months from dispatch."),
+}
+
 
 @dataclass
 class Policy:
@@ -35,6 +53,12 @@ class Policy:
     cost_visibility: dict[str, str] = field(default_factory=dict)       # role key: full, margin or prices
     freight_mode: str = "included"          # included in prices, a separate line, or at actuals
     freight_rate_per_kwp: str = "0"         # starting estimate of delivery cost per kWp; 0 until the company sets it
+
+    def terms_for(self, kind: str) -> list[dict[str, str]]:
+        return [dict(t) for t in KIND_TERMS[kind]] if kind in KIND_TERMS else self.payment_terms
+
+    def note_for(self, kind: str) -> str:
+        return KIND_NOTES.get(kind, self.customer_note)
 
     @property
     def rules(self) -> list[approvals.Rule]:

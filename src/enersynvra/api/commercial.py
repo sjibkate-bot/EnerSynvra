@@ -46,6 +46,7 @@ FREIGHT_NAME = "Delivery and freight to site"
 SQL = """
 SELECT q.*, o.title, o.stage, o.capacity_kwp, o.value_inr, pa.name AS customer, pa.city, pa.gstin, pa.segment, pa.state AS party_state,
        d.number AS design_number, d.revision AS design_revision, d.status AS design_status, d.results AS design_results,
+       d.kind AS design_kind,
        (SELECT full_name FROM users u WHERE u.email = q.created_by) AS created_name,
        (SELECT full_name FROM users u WHERE u.email = q.submitted_by) AS submitted_name,
        (SELECT full_name FROM users u WHERE u.email = q.approved_by) AS approved_name,
@@ -69,7 +70,8 @@ def _summary(r: Any) -> dict[str, Any]:
     t = r.totals
     return {"id": str(r.id), "number": r.number, "revision": r.revision, "status": r.status, "status_label": STATUS[r.status],
             "opportunity_id": str(r.opportunity_id), "opportunity": r.title, "customer": r.customer, "city": r.city,
-            "dc_kwp": r.design_results["dc_kwp"], "price": t["price"], "total": t["total"], "margin_pct": t["margin_pct"],
+            "dc_kwp": r.design_results["dc_kwp"], "kind": r.design_kind, "capacity": r.design_results.get("capacity"),
+            "process_label": r.design_results.get("process_label"), "price": t["price"], "total": t["total"], "margin_pct": t["margin_pct"],
             "below_floor": t["below_floor"], "valid_until": r.valid_until.isoformat(), "updated_at": r.updated_at.isoformat(),
             "created_by": r.created_name or r.created_by, "submitted_by": r.submitted_name or r.submitted_by,
             "approved_by": r.approved_name or r.approved_by,
@@ -116,7 +118,7 @@ def _full(s: Session, r: Any, viewer: str) -> dict[str, Any]:
     out = _summary(r)
     lines = _lines(r.lines)
     res = r.design_results
-    sav = pr.savings(Decimal(res["annual_kwh"]), Decimal(r.tariff_per_kwh), Decimal(r.totals["total"]))
+    sav = pr.savings(Decimal(res["annual_kwh"]), Decimal(r.tariff_per_kwh), Decimal(r.totals["total"])) if r.design_kind == "solar" else None
     out.update({
         "lines": r.lines, "totals": r.totals, "gst_rate": pr.plain(Decimal(r.gst_rate)), "payment_terms": r.payment_terms,
         "tariff_per_kwh": str(r.tariff_per_kwh), "customer_note": r.customer_note, "internal_note": r.internal_note,
@@ -125,7 +127,9 @@ def _full(s: Session, r: Any, viewer: str) -> dict[str, Any]:
         "created_at": r.created_at.isoformat(), "gstin": r.gstin, "segment": r.segment, "stage": r.stage,
         "design": {"id": str(r.design_id), "number": r.design_number, "revision": r.design_revision, "status": r.design_status,
                    "dc_kwp": res["dc_kwp"], "ac_kw": res["ac_kw"], "annual_kwh": res["annual_kwh"],
-                   "yield_kwh_per_kwp": res["yield_kwh_per_kwp"]},
+                   "yield_kwh_per_kwp": res["yield_kwh_per_kwp"], "kind": r.design_kind, "capacity": res.get("capacity"),
+                   "process_label": res.get("process_label"), "template": (res.get("template") or {}).get("name"),
+                   "flow_m3h": res.get("flow_m3h"), "standard": res.get("standard")},
         "proposal_groups": pr.proposal_groups(lines), "savings": sav,
         "revisions": [{"id": str(x.id), "revision": x.revision, "status": x.status, "status_label": STATUS[x.status], "price": x.totals["price"]}
                       for x in s.execute(text("SELECT id, revision, status, totals FROM quotations WHERE number = :n ORDER BY revision DESC"),
@@ -201,12 +205,13 @@ def setup(ctx: UserContext = Depends(user_context), s: Session = Depends(tenant_
 def ready_designs(ctx: UserContext = Depends(user_context), s: Session = Depends(tenant_db)) -> list[dict[str, Any]]:
     """Approved designs on open opportunities that have no quotation yet."""
     rows = s.execute(text(
-        "SELECT d.id, d.number, d.revision, d.results, o.title, pa.name FROM designs d "
+        "SELECT d.id, d.number, d.revision, d.results, d.kind, o.title, pa.name FROM designs d "
         "JOIN opportunities o ON o.id = d.opportunity_id JOIN parties pa ON pa.id = o.party_id "
         "WHERE d.status = 'approved' AND o.stage NOT IN ('won', 'lost') "
         "AND NOT EXISTS (SELECT 1 FROM quotations q WHERE q.opportunity_id = d.opportunity_id) ORDER BY pa.name"))
     return [{"id": str(r.id), "label": f"{r.name}: {r.title}", "design": f"{r.number} revision {r.revision}",
-             "dc_kwp": r.results["dc_kwp"], "bom_total": r.results["bom_total"] if vis.level(s, ctx.principal) == "full" else None}
+             "dc_kwp": r.results["dc_kwp"], "kind": r.kind, "capacity": r.results.get("capacity"),
+             "bom_total": r.results["bom_total"] if vis.level(s, ctx.principal) == "full" else None}
             for r in rows]
 
 
@@ -224,7 +229,7 @@ class StartIn(BaseModel):
 
 @router.post("/quotes", status_code=201)
 def start(body: StartIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
-    d = s.execute(text("SELECT d.id, d.status, d.bom, d.opportunity_id, d.number, d.results, o.stage, o.title, "
+    d = s.execute(text("SELECT d.id, d.status, d.bom, d.opportunity_id, d.number, d.results, d.kind, o.stage, o.title, "
                        "pa.name, pa.gstin, pa.city, pa.state, pa.billing_address, sv.data AS site FROM designs d "
                        "JOIN opportunities o ON o.id = d.opportunity_id JOIN parties pa ON pa.id = o.party_id "
                        "LEFT JOIN site_surveys sv ON sv.id = d.survey_id WHERE d.id = :i"), {"i": body.design_id}).first()
@@ -254,8 +259,8 @@ def start(body: StartIn, user: Principal = Depends(EDIT), s: Session = Depends(t
         ":n, 1, :o, :d, CAST(:l AS jsonb), CAST(:t AS jsonb), :g, CAST(:pt AS jsonb), :tar, :v, :cn, CAST(:bt AS jsonb), CAST(:st AS jsonb), "
         "CAST(:fr AS jsonb), :by) RETURNING id"),
         {"n": number, "o": d.opportunity_id, "d": d.id, "l": _j([pr.line_json(x) for x in lines]), "t": _j(pr.totals_json(t)),
-         "g": Decimal(p.gst_rate), "pt": _j(p.payment_terms), "tar": Decimal(p.tariff_per_kwh),
-         "v": dt.date.today() + dt.timedelta(days=p.validity_days), "cn": p.customer_note, "bt": _j(bill_to), "st": _j(ship_to),
+         "g": Decimal(p.gst_rate), "pt": _j(p.terms_for(d.kind)), "tar": Decimal(p.tariff_per_kwh),
+         "v": dt.date.today() + dt.timedelta(days=p.validity_days), "cn": p.note_for(d.kind), "bt": _j(bill_to), "st": _j(ship_to),
          "fr": _j(freight), "by": user.email}).scalar_one()
     log_activity(s, "opportunity", d.opportunity_id, "change", f"Quotation {number} started from design {d.number}", user)
     return _view(s, qid, user)
@@ -386,7 +391,7 @@ def preview(qid: UUID, body: QuoteIn, ctx: UserContext = Depends(user_context), 
     res = r.design_results
     hit, needed = ap.match(pol.load(s).rules, t.margin_pct, t.price, bool(t.loss_lines))
     out = {"lines": [pr.line_json(x) for x in lines], "totals": pr.totals_json(t),
-           "savings": pr.savings(Decimal(res["annual_kwh"]), pr.d(body.tariff_per_kwh), t.total),
+           "savings": pr.savings(Decimal(res["annual_kwh"]), pr.d(body.tariff_per_kwh), t.total) if r.design_kind == "solar" else None,
            "needed": [ap.DUTIES[d] for d in needed], "freight": extras["freight"]}
     return vis.mask_quote(out, lvl)
 
@@ -620,10 +625,11 @@ def create_project(qid: UUID, body: ProjectIn, user: Principal = Depends(require
     party: Any = s.execute(text("SELECT party_id FROM opportunities WHERE id = :o"), {"o": r.opportunity_id}).scalar_one()
     s.execute(text(
         "INSERT INTO projects (tenant_id, code, party_id, name, city, capacity_kwp, stage, contract_value, budget_cost, actual_cost, "
-        "committed_cost, estimate_to_complete, billed, collected, target_commissioning, site_state, opportunity_id, quotation_id) "
+        "committed_cost, estimate_to_complete, billed, collected, target_commissioning, site_state, opportunity_id, quotation_id, kind, capacity_kld) "
         "VALUES (current_setting('app.tenant_id')::uuid, :c, :p, :n, (SELECT city FROM parties WHERE id = :p), :k, 'planning', :cv, "
-        ":bc, 0, 0, :bc, 0, 0, :tc, :st, :o, :q)"),
+        ":bc, 0, 0, :bc, 0, 0, :tc, :st, :o, :q, :kind, :kld)"),
         {"c": code, "p": party, "n": r.title, "k": Decimal(r.design_results["dc_kwp"]), "cv": price, "bc": cost,
+         "kind": r.design_kind, "kld": Decimal(r.design_results["capacity"]) if r.design_kind == "water" else None,
          "tc": body.target_commissioning or body.start_date, "st": place, "o": r.opportunity_id, "q": qid})
     try:
         fs.set_milestones(s, code, [{"name": t["label"], "percent": t["percent"]} for t in r.payment_terms], user.email, user.full_name)

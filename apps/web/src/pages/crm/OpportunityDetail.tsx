@@ -7,16 +7,16 @@ import { RecordActivity } from "../../components/RecordActivity";
 import { RecordFiles } from "../../components/RecordFiles";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
-import { HistoryEntry, Lead, Opp, useMeta } from "../../lib/crm";
+import { HistoryEntry, Lead, Opp, oppCapacity, useMeta } from "../../lib/crm";
 import { ActivityEntry } from "../../lib/records";
-import { date, inr, inrCompact, kwp } from "../../lib/format";
+import { date, inr, inrCompact } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 import { Fact } from "./LeadDetail";
 import { OpportunityEngineering } from "../engineering/OpportunityEngineering";
 import { OpportunityQuote } from "../commercial/CommercialPages";
 
 type OppDetail = Opp & { lead: Lead | null };
-type Edit = { title: string; capacity_kwp: string; value_inr: string; expected_close: string; owner: string };
+type Edit = { title: string; capacity_kwp: string; capacity_kld: string; value_inr: string; expected_close: string; owner: string };
 
 export default function OpportunityDetail() {
   const { id = "" } = useParams();
@@ -43,7 +43,7 @@ export default function OpportunityDetail() {
   const save = useMutation({
     mutationFn: (e: Edit) => api<OppDetail>(`/api/crm/opportunities/${id}`, {
       method: "PUT",
-      body: JSON.stringify({ ...e, expected_close: e.expected_close || null }),
+      body: JSON.stringify({ ...e, expected_close: e.expected_close || null, capacity_kld: e.capacity_kld || null, capacity_kwp: e.capacity_kwp || "0" }),
     }),
     onSuccess: () => { refresh(); setEditing(null); setNotice("Changes saved."); },
     onError: (e) => setError(e instanceof ApiError ? e.message : "The changes could not be saved. Try again."),
@@ -87,7 +87,8 @@ export default function OpportunityDetail() {
             {!editing && (
               <button className="btn btn-ghost" onClick={() => {
                 setNotice(null);
-                setEditing({ title: o.title, capacity_kwp: String(Number(o.capacity_kwp)), value_inr: String(Number(o.value)),
+                setEditing({ title: o.title, capacity_kwp: String(Number(o.capacity_kwp)), capacity_kld: o.capacity_kld ? String(Number(o.capacity_kld)) : "",
+                             value_inr: String(Number(o.value)),
                              expected_close: o.expected_close ?? "", owner: o.owner });
               }}>Edit details</button>
             )}
@@ -118,7 +119,8 @@ export default function OpportunityDetail() {
                 <form onSubmit={submit} noValidate>
                   <div className="form-grid">
                     <label className="field field-wide"><span className="field-label">Title</span><input value={editing.title} onChange={set("title")} required /></label>
-                    <label className="field"><span className="field-label">Capacity (kWp)</span><input inputMode="decimal" value={editing.capacity_kwp} onChange={set("capacity_kwp")} required /></label>
+                    {o.kind === "solar" && <label className="field"><span className="field-label">Capacity (kWp)</span><input inputMode="decimal" value={editing.capacity_kwp} onChange={set("capacity_kwp")} required /></label>}
+                    {o.kind === "water" && <label className="field"><span className="field-label">Capacity (KLD)</span><input inputMode="decimal" value={editing.capacity_kld} onChange={set("capacity_kld")} required /></label>}
                     <label className="field"><span className="field-label">Deal value (₹)</span><input inputMode="numeric" value={editing.value_inr} onChange={set("value_inr")} required /></label>
                     <label className="field"><span className="field-label">Expected close</span><input type="date" value={editing.expected_close} onChange={set("expected_close")} /></label>
                     <label className="field"><span className="field-label">Owner</span>
@@ -134,7 +136,7 @@ export default function OpportunityDetail() {
               ) : (
                 <dl className="facts facts-3">
                   <Fact k="Value" v={inrCompact(o.value)} />
-                  <Fact k="Capacity" v={kwp(o.capacity_kwp)} />
+                  <Fact k={o.kind === "solar" ? "Capacity" : o.kind_label} v={oppCapacity(o)} />
                   <Fact k="Weighted" v={`${inrCompact(o.weighted_value)} (${o.probability}%)`} />
                   <Fact k="Owner" v={o.owner} />
                   <Fact k="Expected close" v={o.expected_close && date(o.expected_close)} />

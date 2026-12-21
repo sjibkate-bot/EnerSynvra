@@ -60,6 +60,9 @@ export type Opp = {
   stage: string;
   stage_label: string;
   capacity_kwp: string;
+  kind: "solar" | "water" | "panels";
+  kind_label: string;
+  capacity_kld: string | null;
   value: string;
   probability: number;
   weighted_value: string;
@@ -159,3 +162,9 @@ export const statusLabel: Record<Lead["status"], string> = {
   qualified: "Qualified",
   disqualified: "Disqualified",
 };
+
+/** An opportunity's size as people talk about it: kWp for solar, KLD for water treatment. */
+export const oppCapacity = (o: { kind?: string; capacity_kwp: string; capacity_kld?: string | null }) =>
+  o.kind === "water" ? `${Number(o.capacity_kld ?? 0).toLocaleString("en-IN")} KLD` : o.kind === "panels" ? "Control panels"
+    : `${Number(o.capacity_kwp).toLocaleString("en-IN", { maximumFractionDigits: 2 })} kWp`;
+export const KIND_OPTIONS: [string, string][] = [["solar", "Solar"], ["water", "Water treatment"], ["panels", "Control panels"]];

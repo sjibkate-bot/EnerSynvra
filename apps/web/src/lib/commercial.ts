@@ -14,7 +14,7 @@ export type QuoteTotals = {
 };
 export type QuoteSummary = {
   id: string; number: string; revision: number; status: QuoteStatus; status_label: string; opportunity_id: string;
-  opportunity: string; customer: string; city: string; dc_kwp: string; price: string; total: string; margin_pct: string | null;
+  opportunity: string; customer: string; city: string; dc_kwp: string; kind?: "solar" | "water" | "panels"; capacity?: string | null; process_label?: string | null; price: string; total: string; margin_pct: string | null;
   below_floor: boolean | null; visibility?: Visibility; valid_until: string; updated_at: string; created_by: string; submitted_by: string | null; approved_by: string | null;
   waiting_for: string | null;
 };
@@ -22,9 +22,11 @@ export type Quote = QuoteSummary & {
   lines: QuoteLine[]; totals: QuoteTotals; gst_rate: string; payment_terms: Term[]; tariff_per_kwh: string;
   customer_note: string; internal_note: string; submitted_at: string | null; submitted_email: string | null;
   approved_at: string | null; approval_note: string | null; created_at: string; gstin: string | null; segment: string; stage: string;
-  design: { id: string; number: string; revision: number; status: string; dc_kwp: string; ac_kw: string; annual_kwh: string; yield_kwh_per_kwp: string };
+  design: { id: string; number: string; revision: number; status: string; dc_kwp: string; ac_kw: string; annual_kwh: string; yield_kwh_per_kwp: string;
+            kind?: "solar" | "water" | "panels"; capacity?: string | null; process_label?: string | null; template?: string | null;
+            flow_m3h?: string | null; standard?: string | null };
   proposal_groups: { label: string; amount: string }[];
-  savings: { first_year: string; payback_years: string };
+  savings: { first_year: string; payback_years: string } | null;
   revisions: { id: string; revision: number; status: QuoteStatus; status_label: string; price: string }[];
   company: { name: string; legal_name: string; gstin: string; state: string };
   newer_design: boolean;

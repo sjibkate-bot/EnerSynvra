@@ -227,7 +227,7 @@ def save_template(s: Session, body: dict[str, Any], by: str, by_name: str) -> di
 # ---- plans --------------------------------------------------------------------------------------
 
 def _project(s: Session, code: str) -> Any:
-    r = s.execute(text("SELECT p.code, p.name, p.city, p.stage, p.contract_value, p.capacity_kwp, p.target_commissioning, "
+    r = s.execute(text("SELECT p.code, p.name, p.city, p.stage, p.contract_value, p.capacity_kwp, p.kind, p.capacity_kld, p.target_commissioning, "
                        "COALESCE(p.site_state, pa.state) AS state, pa.name AS customer FROM projects p "
                        "JOIN parties pa ON pa.id = p.party_id WHERE p.code = :c"), {"c": code}).first()
     if not r:
@@ -490,7 +490,8 @@ def plan(s: Session, code: str) -> dict[str, Any]:
     approver_duty = "purchase_head" if "purchase_head" in holders else "ceo"
     return {
         "project": code, "project_name": proj.name, "customer": proj.customer, "state": proj.state, "stage": proj.stage,
-        "capacity_kwp": str(proj.capacity_kwp), "contract_value": str(proj.contract_value),
+        "capacity_kwp": str(proj.capacity_kwp), "kind": proj.kind,
+        "capacity_kld": str(proj.capacity_kld) if proj.capacity_kld is not None else None, "contract_value": str(proj.contract_value),
         "plan": {"id": str(p.id), "status": p.status, "template_id": str(p.template_id), "template_name": tpl.name if tpl else "",
                  "template_version": tpl.version if tpl else None, "start_date": p.start_date.isoformat(), "created_by": p.created_by,
                  "approved_by": (s.execute(text("SELECT full_name FROM users WHERE email = :e"), {"e": p.approved_by}).scalar()

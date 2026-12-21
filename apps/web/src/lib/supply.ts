@@ -89,7 +89,8 @@ export type Order = {
   materials?: Material[]; vendors?: Vendor[];
 };
 export type ProjectProcurement = {
-  code: string; name: string; customer: string; city: string; stage: string; capacity_kwp: string; open: boolean; money: Money;
+  code: string; name: string; customer: string; city: string; stage: string; capacity_kwp: string; kind?: string; capacity_kld?: string | null; open: boolean; money: Money;
+  templates?: { id: string; kind: string; name: string; min_capacity: string | null; max_capacity: string | null }[];
   materials: Material[]; materials_budget: string; plan: Plan; has_bom_source: boolean; orders: OrderRow[]; requests: MaterialRequest[];
   request_approver: string; can_decide_requests: boolean;
 };
