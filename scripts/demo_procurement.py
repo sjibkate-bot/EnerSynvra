@@ -263,3 +263,36 @@ def seed_general(s: Session) -> None:
                               "reason": "The service team's insulation tester failed calibration; needed for AMC visits.",
                               "lines": [{"name": "Insulation resistance tester, 5 kV", "unit": "nos", "qty": 1, "rate": "48000",
                                          "gst_rate": "18", "hsn": "9030"}]}, "service@iniksa.com")
+
+
+def seed_work_orders(s: Session) -> None:
+    """A work order for installing PRJ-002 with Patil Electricals: approved, one measurement certified and billed with
+    retention held, and a second measurement waiting to be certified."""
+    from enersynvra.api.finance import _poster
+    from enersynvra.supply import workorders
+
+    tid = s.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one()
+    r = s.execute(text("SELECT id, email, full_name, role FROM users WHERE email = :e"), {"e": FINANCE_HEAD}).one()
+    finance = _poster(s, Principal(r[0], tid, r[1], r[2], r[3]))
+    vid = s.execute(text("SELECT id FROM vendors WHERE name = 'Patil Electricals'")).scalar_one()
+    today = dt.date.today()
+    w = workorders.create(s, "PRJ-002", {
+        "title": "Installation, cabling and commissioning of the rooftop plant", "vendor_id": str(vid), "retention_pct": "10",
+        "scope": "Structure and module installation, DC and AC cabling with terminations, earthing, and testing with our engineer. "
+                 "Our material; the subcontractor's labour, tools and safety equipment.",
+        "start_on": (today - dt.timedelta(days=20)).isoformat(), "finish_on": (today + dt.timedelta(days=40)).isoformat(),
+        "lines": [{"description": "Structure and module installation", "unit": "kWp", "qty": 180, "rate": "1800", "sac": "995461"},
+                  {"description": "AC cable laying and termination", "unit": "m", "qty": 120, "rate": "150", "sac": "995461"},
+                  {"description": "Testing and commissioning with our engineer", "unit": "lump sum", "qty": 1, "rate": "25000", "sac": "998719"}],
+        "terms": "Running bills against measured work certified by our site engineer. 10% retention released after handover."}, PURCHASE)
+    workorders.submit(s, w["id"], PURCHASE)
+    for approver in (PURCHASE_HEAD, FINANCE_HEAD, "owner@iniksa.com"):
+        workorders.decide(s, w["id"], approver, True, "")
+    install = w["lines"][0]["id"]
+    d = workorders.measure(s, w["id"], {"measured_on": (today - dt.timedelta(days=6)).isoformat(), "note": "Blocks A and B",
+                                        "lines": [{"line_id": install, "qty": 60}]}, PURCHASE)
+    workorders.certify(s, d["measurements"][0]["id"], PURCHASE_HEAD, True, "")
+    workorders.bill(s, finance, w["id"], {"measurement_ids": [d["measurements"][0]["id"]], "reference": "PE/RA-01",
+                                          "bill_date": (today - dt.timedelta(days=3)).isoformat()}, FINANCE_HEAD)
+    workorders.measure(s, w["id"], {"measured_on": today.isoformat(), "note": "Block C",
+                                    "lines": [{"line_id": install, "qty": 45}, {"line_id": w["lines"][1]["id"], "qty": 40}]}, PURCHASE)

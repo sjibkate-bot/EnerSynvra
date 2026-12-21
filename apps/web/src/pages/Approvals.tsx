@@ -20,6 +20,7 @@ export default function Approvals() {
   const requests = q.data.requests ?? [];
   const heldBills = q.data.held_bills ?? [];
   const changeOrders = q.data.change_orders ?? [];
+  const workOrders = q.data.work_orders ?? [];
   const roleLine = duties.length
     ? `You approve as ${duties.map((d) => d.label + (d.acting_as === "delegate" ? " (standing in)" : "")).join(" and ")}.`
     : "You do not hold an approval duty. An administrator assigns them in Settings.";
@@ -71,6 +72,28 @@ export default function Approvals() {
                   <div className="inbox-act">
                     <span className="pill pill-warning">Your step: {x.duty}{x.acting_as === "delegate" ? " (standing in)" : ""}</span>
                     <Link className="btn btn-small btn-primary" to={`/app/projects/${x.project}/changes/${x.id}`}>Review</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {workOrders.length > 0 && (
+        <section className="panel" aria-labelledby="ap-wo">
+          <div className="panel-head"><h2 id="ap-wo">Work orders waiting for you</h2><span className="aside">{workOrders.length}</span></div>
+          <div className="panel-body">
+            <ul className="inbox">
+              {workOrders.map((x) => (
+                <li key={x.id}>
+                  <div>
+                    <Link to={`/app/procurement/work-orders/${x.id}`}><strong>{x.number}: {x.vendor}</strong></Link> for {x.project}
+                    <div className="muted">{inrCompact(x.taxable)} before GST · {x.title} · from {x.submitted_by}{x.submitted_at && <>, {ago(x.submitted_at)}</>}</div>
+                  </div>
+                  <div className="inbox-act">
+                    <span className="pill pill-warning">Your step: {x.duty}{x.acting_as === "delegate" ? " (standing in)" : ""}</span>
+                    <Link className="btn btn-small btn-primary" to={`/app/procurement/work-orders/${x.id}`}>Review</Link>
                   </div>
                 </li>
               ))}

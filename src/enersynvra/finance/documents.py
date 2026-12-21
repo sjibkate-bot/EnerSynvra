@@ -99,18 +99,19 @@ def _insert(s: Session, doc_id: str, doc_type: str, number: str, on: date, *, to
             igst: Decimal = ZERO, lines: list[dict[str, str]] | None = None, milestone_id: Any = None,
             place: str | None = None, bill_to: dict[str, Any] | None = None, ship_to: dict[str, Any] | None = None,
             tds_nature: str | None = None, gst_treatment: str | None = None, against_id: Any = None,
-            reason: str | None = None) -> None:
+            reason: str | None = None, retention: Decimal = ZERO, work_order_id: Any = None) -> None:
     s.execute(text(
         "INSERT INTO finance_documents (id, tenant_id, company, doc_type, number, doc_date, due_date, party_id, vendor_id, "
         "project_code, bill_kind, description, reference, taxable, gst, tds, total, journal_id, created_by, cgst, sgst, igst, "
-        "tax_lines, milestone_id, place_of_supply, bill_to, ship_to, tds_nature, gst_treatment, against_id, reason) VALUES "
+        "tax_lines, milestone_id, place_of_supply, bill_to, ship_to, tds_nature, gst_treatment, against_id, reason, retention, work_order_id) VALUES "
         "(:id, current_setting('app.tenant_id')::uuid, :co, :t, :n, :d, :due, :p, :v, :prj, :bk, :desc, :ref, :tx, :g, :tds, :tot, :j, :by, "
-        ":cg, :sg, :ig, CAST(:lines AS jsonb), :ms, :pos, CAST(:bt AS jsonb), CAST(:st AS jsonb), :tn, :gt, :ag, :rs)"),
+        ":cg, :sg, :ig, CAST(:lines AS jsonb), :ms, :pos, CAST(:bt AS jsonb), CAST(:st AS jsonb), :tn, :gt, :ag, :rs, :ret, :wo)"),
         {"id": doc_id, "co": COMPANY, "t": doc_type, "n": number, "d": on, "due": due, "p": party_id, "v": vendor_id,
          "prj": project, "bk": bill_kind, "desc": description, "ref": reference, "tx": taxable, "g": gst, "tds": tds,
          "tot": total, "j": journal_id, "by": by, "cg": cgst, "sg": sgst, "ig": igst, "lines": json.dumps(lines or []),
          "ms": milestone_id, "pos": place, "bt": json.dumps(bill_to) if bill_to else None,
-         "st": json.dumps(ship_to) if ship_to else None, "tn": tds_nature, "gt": gst_treatment, "ag": against_id, "rs": reason})
+         "st": json.dumps(ship_to) if ship_to else None, "tn": tds_nature, "gt": gst_treatment, "ag": against_id, "rs": reason,
+         "ret": retention, "wo": work_order_id})
 
 
 def _allocate(s: Session, payment_id: str, target_id: str, amount: Decimal, journal_id: str | None = None) -> None:

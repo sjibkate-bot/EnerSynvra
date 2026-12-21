@@ -47,6 +47,7 @@ CHART: list[tuple[str, str, AccountType, str]] = [
     ("520100", "GST not claimable", AccountType.EXPENSE, "Taxes not recoverable"),
     ("530100", "Office and administration expenses", AccountType.EXPENSE, "Indirect expenses"),
     ("150100", "Tools, equipment and other assets", AccountType.ASSET, "Fixed assets"),
+    ("210300", "Retention payable to subcontractors", AccountType.LIABILITY, "Payables"),
 ]
 ACCOUNTS = [Account(code, name, typ) for code, name, typ, _ in CHART]
 GROUPS = {code: group for code, _, _, group in CHART}
@@ -75,6 +76,7 @@ PURPOSES: list[tuple[str, str, AccountType, str]] = [
     ("cost_of_sales", "Project cost of sales", AccountType.EXPENSE, "510100"),
     ("overheads", "Office and overhead purchases", AccountType.EXPENSE, "530100"),
     ("fixed_assets", "Company assets bought", AccountType.ASSET, "150100"),
+    ("retention_payable", "Retention held from subcontractors", AccountType.LIABILITY, "210300"),
 ]
 DEFAULT_MAPPING: dict[str, str] = {k: code for k, _, _, code in PURPOSES}
 
@@ -151,6 +153,22 @@ def rules(mapping: dict[str, str] | None = None, version: int = 1) -> list[Posti
             RuleLine(CR, acc("payables"), "payable", "Vendor payable"),
         ], selectors={"bill_type": "SERVICE"}, required_dimensions=frozenset({"project"}),
             description="Subcontractor or service bill charged straight to the project"),
+        rule("AP-BILL-SUBCONTRACT", "VENDOR_BILL_POSTED", [
+            RuleLine(DR, acc("wip"), "goods", "Measured work to project"),
+            RuleLine(DR, acc("input_cgst"), "cgst", "Input CGST"),
+            RuleLine(DR, acc("input_sgst"), "sgst", "Input SGST"),
+            RuleLine(DR, acc("input_igst"), "igst", "Input IGST"),
+            RuleLine(DR, acc("wip"), "gst_cost_project", "GST with no input credit, to the project"),
+            RuleLine(CR, acc("tds_payable"), "tds", "TDS deducted"),
+            RuleLine(CR, acc("retention_payable"), "retention", "Retention held"),
+            RuleLine(CR, acc("payables"), "payable", "Subcontractor payable"),
+        ], selectors={"bill_type": "SUBCONTRACT"}, required_dimensions=frozenset({"project"}),
+            description="A subcontractor's bill for certified measured work: charged to the project, with retention held back"),
+        rule("AP-RETENTION-RELEASE", "RETENTION_RELEASED", [
+            RuleLine(DR, acc("retention_payable"), "amount", "Retention released"),
+            RuleLine(CR, acc("payables"), "amount", "Now payable to the subcontractor"),
+        ], required_dimensions=frozenset({"project"}),
+            description="Retention held on a work order becomes payable, usually after handover"),
         rule("AP-PAYMENT", "SUPPLIER_PAYMENT", [
             RuleLine(DR, acc("payables"), "amount", "Settle payable"),
             RuleLine(CR, BANK, "amount", "Paid"),

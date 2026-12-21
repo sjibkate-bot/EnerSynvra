@@ -13,11 +13,13 @@ import {
 } from "../../lib/supply";
 import { LoadError, Loading } from "../Dashboard";
 import { ExtraLines, ForWhat, GLine, GeneralOrderDialog, NewPurchase, extraBody, forText } from "./General";
+import { ProjectWorkOrders } from "./WorkOrders";
 
 const TABS = [
   { to: "/app/procurement", label: "Purchase orders" },
   { to: "/app/procurement/projects", label: "Projects" },
   { to: "/app/procurement/requests", label: "Requests" },
+  { to: "/app/procurement/work-orders", label: "Work orders" },
   { to: "/app/procurement/receipts", label: "Receipts" },
   { to: "/app/procurement/stock", label: "Stock" },
   { to: "/app/procurement/ledger", label: "Ledger" },
@@ -621,6 +623,8 @@ export function ProjectProcurementPage() {
       </section>
 
       <AtSite code={p.code} />
+
+      <ProjectWorkOrders code={p.code} open={p.open} />
 
       <section className="panel" aria-labelledby="ord-h">
         <div className="panel-head"><h2 id="ord-h">Purchase orders</h2></div>

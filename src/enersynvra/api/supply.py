@@ -452,3 +452,123 @@ def stock_summary(date_from: str | None = None, date_to: str | None = None, loca
 @router.get("/checks")
 def checks(as_of: str | None = None, _: Principal = Depends(FIN_VIEW), s: Session = Depends(tenant_db)) -> dict[str, Any]:
     return {"stock": stores.stock_check(s), "grni": stores.grni_ageing(s, as_of)}
+
+
+# ---- work orders: services and subcontracted work, paid on measured work -----------------------------------------
+
+def _site_team(ctx: UserContext = Depends(user_context), _: Principal = Depends(signed_in)) -> Principal:
+    """Work is measured and certified by the project team or by Purchase."""
+    if not (access.allows(ctx.levels, "supply", "edit") or access.allows(ctx.levels, "projects", "edit")):
+        raise HTTPException(403, "Measuring and certifying work needs Edit access to Procurement & supply or to Project execution.")
+    return ctx.principal
+
+
+class WorkOrderIn(BaseModel):
+    title: str = Field(default="", max_length=160)
+    scope: str = Field(default="", max_length=4000)
+    vendor_id: str = Field(default="", max_length=40)
+    lines: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    gst_rate: str | None = Field(default=None, max_length=6)
+    retention_pct: str | None = Field(default=None, max_length=6)
+    tds_nature: str | None = Field(default=None, max_length=40)
+    start_on: str | None = Field(default=None, max_length=10)
+    finish_on: str | None = Field(default=None, max_length=10)
+    terms: str = Field(default="", max_length=2000)
+
+
+@router.get("/work-orders")
+def work_orders(project: str | None = None, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> list[dict[str, Any]]:
+    from ..supply import workorders
+    return _run(lambda: workorders.listing(s, project))
+
+
+@router.post("/projects/{code}/work-orders", status_code=201)
+def create_work_order(code: str, body: WorkOrderIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.create(s, code, body.model_dump(), user.email))
+
+
+@router.get("/work-orders/{wid}")
+def work_order(wid: str, user: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.detail(s, wid, user.email))
+
+
+@router.put("/work-orders/{wid}")
+def update_work_order(wid: str, body: WorkOrderIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.update(s, wid, body.model_dump(), user.email))
+
+
+@router.post("/work-orders/{wid}/submit")
+def submit_work_order(wid: str, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.submit(s, wid, user.email))
+
+
+@router.post("/work-orders/{wid}/cancel")
+def cancel_work_order(wid: str, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.cancel(s, wid, user.email))
+
+
+class WODecisionIn(BaseModel):
+    approve: bool
+    note: str = Field(default="", max_length=1000)
+
+
+@router.post("/work-orders/{wid}/decision")
+def decide_work_order(wid: str, body: WODecisionIn, user: Principal = Depends(signed_in), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.decide(s, wid, user.email, body.approve, body.note))
+
+
+class WOCloseIn(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+@router.post("/work-orders/{wid}/close")
+def close_work_order(wid: str, body: WOCloseIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.close(s, wid, user.email, body.reason))
+
+
+class MeasureIn(BaseModel):
+    measured_on: str | None = Field(default=None, max_length=10)
+    lines: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/work-orders/{wid}/measurements", status_code=201)
+def measure_work(wid: str, body: MeasureIn, user: Principal = Depends(_site_team), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.measure(s, wid, body.model_dump(), user.email))
+
+
+@router.post("/measurements/{mid}/decision")
+def certify_work(mid: str, body: WODecisionIn, user: Principal = Depends(_site_team), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.certify(s, mid, user.email, body.approve, body.note))
+
+
+class WOBillIn(BaseModel):
+    measurement_ids: list[str] = Field(default_factory=list, max_length=50)
+    reference: str = Field(default="", max_length=60)
+    bill_date: str | None = Field(default=None, max_length=10)
+    taxable: str | None = Field(default=None, max_length=20)
+
+
+@router.post("/work-orders/{wid}/bills", status_code=201)
+def bill_work(wid: str, body: WOBillIn, user: Principal = Depends(FIN_EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.bill(s, _poster(s, user), wid, body.model_dump(), user.email))
+
+
+class RetentionIn(BaseModel):
+    note: str = Field(default="", max_length=300)
+
+
+@router.post("/work-orders/{wid}/release-retention")
+def release_retention(wid: str, body: RetentionIn, user: Principal = Depends(FIN_EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import workorders
+    return _run(lambda: workorders.release_retention(s, _poster(s, user), wid, user.email, body.note))

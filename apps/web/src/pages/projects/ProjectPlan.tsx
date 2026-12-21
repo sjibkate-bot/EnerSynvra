@@ -16,6 +16,7 @@ import { PlanCalendar } from "./PlanCalendar";
 import { ChangeHistory, PendingChange, ProposeChange, shift } from "./PlanChanges";
 import { ChangeOrdersPanel } from "./ChangeOrders";
 import { ProjectDocuments } from "./ProjectDocuments";
+import { ProjectWorkOrders } from "../supply/WorkOrders";
 
 type PlanView = "list" | "gantt" | "calendar";
 const VIEW_KEY = "enersynvra.view.plan";
@@ -118,6 +119,7 @@ export default function ProjectPlan() {
       </section>
 
       <ChangeOrdersPanel code={code} />
+      <ProjectWorkOrders code={code} open />
       <ProjectDocuments code={code} />
 
       {!draft && <ChangeHistory revisions={p.revisions ?? []} baselineFinish={p.baseline_finish} finish={p.finish} />}

@@ -16,6 +16,7 @@ import { ProcurementItems } from "./pages/supply/ItemMaster";
 import { FinanceStockChecks, GoodsReceiptPrint, ProcurementLedger, ProcurementReceipts, ReceiptPage } from "./pages/supply/Registers";
 import PurchaseOrderPrint from "./pages/supply/PurchaseOrderPrint";
 import { ChangeOrderPage, ChangeOrderPrint } from "./pages/projects/ChangeOrders";
+import { ProcurementWorkOrders, WorkOrderPage, WorkOrderPrint } from "./pages/supply/WorkOrders";
 import PurchaseApprovals from "./pages/settings/PurchaseApprovals";
 import { QuoteList } from "./pages/commercial/CommercialPages";
 import QuoteDetail from "./pages/commercial/QuoteDetail";
@@ -70,6 +71,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/proforma/:id" element={<ProformaPrint />} />
           <Route path="/purchase-order/:id" element={<PurchaseOrderPrint />} />
           <Route path="/change-order/:id" element={<ChangeOrderPrint />} />
+          <Route path="/work-order/:id" element={<WorkOrderPrint />} />
           <Route path="/goods-receipt/:id" element={<GoodsReceiptPrint />} />
           <Route path="/app" element={<AppShell />}>
             <Route index element={<Dashboard />} />
@@ -84,6 +86,8 @@ createRoot(document.getElementById("root")!).render(
             <Route path="projects/:code/changes/:id" element={<RequireModule module="projects"><ChangeOrderPage /></RequireModule>} />
             <Route path="procurement" element={<RequireModule module="supply"><ProcurementOrders /></RequireModule>} />
             <Route path="procurement/projects" element={<RequireModule module="supply"><ProcurementProjects /></RequireModule>} />
+            <Route path="procurement/work-orders" element={<RequireModule module="supply"><ProcurementWorkOrders /></RequireModule>} />
+            <Route path="procurement/work-orders/:id" element={<WorkOrderPage />} />
             <Route path="procurement/requests" element={<RequireModule module="supply"><ProcurementRequests /></RequireModule>} />
             <Route path="procurement/vendors" element={<RequireModule module="supply"><ProcurementVendors /></RequireModule>} />
             <Route path="procurement/receipts" element={<RequireModule module="supply"><ProcurementReceipts /></RequireModule>} />
