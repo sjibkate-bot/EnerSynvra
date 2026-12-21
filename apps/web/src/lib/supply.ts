@@ -35,7 +35,7 @@ export type Material = {
   id: string; seq: number; item_code: string | null; name: string; category: Category; category_label: string; unit: string;
   qty: string; budget_rate: string; budget: string; source: "bom" | "request" | "order"; request_number: string | null;
   order_id?: string | null; order_number?: string | null;
-  ordered: string; in_progress: string; left: string; ordered_value: string; received: string;
+  ordered: string; in_progress: string; left: string; ordered_value: string; received: string; ordered_at_budget: string; price_difference: string; in_progress_value: string;
   request_id?: string | null;
 };
 export type OrderStatus = "draft" | "pending_approval" | "approved" | "closed" | "cancelled";
@@ -90,11 +90,11 @@ export type Order = {
 };
 export type ProjectProcurement = {
   code: string; name: string; customer: string; city: string; stage: string; capacity_kwp: string; open: boolean; money: Money;
-  materials: Material[]; materials_budget: string; has_bom_source: boolean; orders: OrderRow[]; requests: MaterialRequest[];
+  materials: Material[]; materials_budget: string; plan: Plan; has_bom_source: boolean; orders: OrderRow[]; requests: MaterialRequest[];
   request_approver: string; can_decide_requests: boolean;
 };
 export type Overview = {
-  projects: { code: string; name: string; customer: string; stage: string; materials: number; money: Money }[];
+  projects: { code: string; name: string; customer: string; stage: string; materials: number; money: Money; plan: Plan | null }[];
   orders: OrderRow[]; requests: MaterialRequest[]; policy: { steps: string[]; gst_rate: string; terms: string; describe: string };
   categories: Record<Category, string>; vendor_approver: string; can_approve_vendors: boolean;
   general: { cost_centres: string[]; charge_to: Record<"overhead" | "asset", string>; asset_hint: string };
@@ -145,9 +145,10 @@ export type ReceivingLine = {
   ordered: string; accepted: string; rejected: string; to_receive: string; billed: string; to_bill: string;
 };
 export type Receiving = { status: "none" | "partial" | "full" | "closed"; lines: ReceivingLine[]; receipts: Receipt[]; bills: BillMatch[]; releaser: string; can_release: boolean };
-export type StockLine = { item_code: string; name: string; category: Category; category_label: string; unit: string; qty: string; value: string; rate: string; bought_for: string };
-export type Issue = { id: string; number: string; project: string; issued_on: string; lines: { item_code: string; name: string; unit: string; qty: string; value: string }[]; value: string; note: string; created_by: string };
-export type SiteLine = { item_code: string | null; name: string; category_label: string; unit: string; qty: string; value: string; delivered: string; issued: string };
+export type StockLine = { item_code: string; name: string; category: Category; category_label: string; unit: string; qty: string; value: string; rate: string; bought_for: string;
+  serials: string[]; serial_tracked: boolean };
+export type Issue = { id: string; number: string; project: string; issued_on: string; lines: { item_code: string; name: string; unit: string; qty: string; value: string; serials?: string[] }[]; value: string; note: string; created_by: string };
+export type SiteLine = { item_code: string | null; name: string; category_label: string; unit: string; qty: string; value: string; delivered: string; issued: string; serials: string[] };
 
 export const MATCH_PILL: Record<BillMatch["status"], string> = { matched: "pill pill-good", held: "pill pill-critical", released: "pill pill-warning", cancelled: "pill" };
 export const RECEIPT_LABEL = { none: "Nothing received yet", partial: "Partly received", full: "Fully received", closed: "Closed" } as const;
@@ -180,3 +181,7 @@ export const useItemMaster = (retired: boolean) =>
   useQuery({ queryKey: ["supply", "item-master", retired], queryFn: () => api<ItemMaster>(`/api/supply/item-master${retired ? "?retired=true" : ""}`) });
 export const useMasterItem = (code: string | null) =>
   useQuery({ queryKey: ["supply", "item", code], queryFn: () => api<MasterItem>(`/api/supply/item-master/${encodeURIComponent(code ?? "")}`), enabled: !!code });
+
+/** The bill of materials as planned against what has been bought, for one project. */
+export type Plan = { planned: string; added_by_requests: string; unbudgeted: string; ordered: string; in_progress: string; price_difference: string; not_ordered: string;
+  expected: string; lines: number; lines_ordered: number; lines_received: number };

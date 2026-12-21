@@ -487,12 +487,13 @@ def _used(s: Session, code: str, exclude_order: Any = None) -> dict[str, dict[st
         "AND (CAST(:x AS uuid) IS NULL OR o.id <> CAST(:x AS uuid))"), {"c": code, "x": str(exclude_order) if exclude_order else None})
     out: dict[str, dict[str, Decimal]] = {}
     for r in rows:
-        d = out.setdefault(r.mid, {"ordered": Decimal(0), "in_progress": Decimal(0), "ordered_value": Decimal(0)})
+        d = out.setdefault(r.mid, {"ordered": Decimal(0), "in_progress": Decimal(0), "ordered_value": Decimal(0), "in_progress_value": Decimal(0)})
         if r.status in ("approved", "closed"):
             d["ordered"] += r.qty
             d["ordered_value"] += r.qty * r.rate
         else:
             d["in_progress"] += r.qty
+            d["in_progress_value"] += r.qty * r.rate
     return out
 
 
@@ -509,7 +510,7 @@ def materials(s: Session, code: str, exclude_order: Any = None) -> list[dict[str
     out = []
     labels = cat_labels(s)
     for r in rows:
-        u = used.get(str(r.id), {"ordered": Decimal(0), "in_progress": Decimal(0), "ordered_value": Decimal(0)})
+        u = used.get(str(r.id), {"ordered": Decimal(0), "in_progress": Decimal(0), "ordered_value": Decimal(0), "in_progress_value": Decimal(0)})
         left = r.qty - u["ordered"] - u["in_progress"]
         out.append({"id": str(r.id), "seq": r.seq, "item_code": r.item_code, "name": r.name, "category": r.category,
                     "category_label": labels.get(r.category, r.category), "unit": r.unit, "qty": _qty(r.qty), "budget_rate": _money(r.budget_rate),
@@ -517,8 +518,30 @@ def materials(s: Session, code: str, exclude_order: Any = None) -> list[dict[str
                     "request_id": str(r.request_id) if r.request_id else None,
                     "order_id": str(r.order_id) if r.order_id else None, "order_number": r.order_number,
                     "ordered": _qty(u["ordered"]), "in_progress": _qty(u["in_progress"]), "left": _qty(max(left, Decimal(0))),
-                    "ordered_value": _money(u["ordered_value"]), "received": _qty(received.get(str(r.id), Decimal(0)))})
+                    "ordered_value": _money(u["ordered_value"]), "received": _qty(received.get(str(r.id), Decimal(0))),
+                    "ordered_at_budget": _money(u["ordered"] * r.budget_rate), "in_progress_value": _money(u["in_progress_value"]),
+                    "price_difference": _money(u["ordered_value"] - u["ordered"] * r.budget_rate) if r.source != "order" else "0.00"})
     return out
+
+
+def planned_vs_bought(mats: list[dict[str, Any]]) -> dict[str, Any]:
+    """The bill of materials as planned against what has been bought: what was added after it, what was paid against
+    the budget rates, and what is still to order or to receive."""
+    def d(k: str, f: Any = None) -> Decimal:
+        return sum((Decimal(m[k]) for m in mats if f is None or f(m)), Decimal(0))
+    planned = d("budget", lambda m: m["source"] == "bom")
+    added_requests = d("budget", lambda m: m["source"] == "request")
+    unbudgeted = d("ordered_value", lambda m: m["source"] == "order")
+    ordered = d("ordered_value")
+    in_progress = d("in_progress_value")
+    price = d("price_difference")
+    not_ordered = sum((Decimal(m["left"]) * Decimal(m["budget_rate"]) for m in mats), Decimal(0))
+    done = sum(1 for m in mats if Decimal(m["received"]) >= Decimal(m["qty"]))
+    ordered_lines = sum(1 for m in mats if Decimal(m["ordered"]) >= Decimal(m["qty"]))
+    return {"planned": _money(planned), "added_by_requests": _money(added_requests), "unbudgeted": _money(unbudgeted),
+            "ordered": _money(ordered), "in_progress": _money(in_progress), "price_difference": _money(price), "not_ordered": _money(not_ordered),
+            "lines": len(mats), "lines_ordered": ordered_lines, "lines_received": done,
+            "expected": _money(ordered + in_progress + not_ordered)}
 
 
 # ---- requests for material beyond the list ----------------------------------------------------------
@@ -1171,6 +1194,7 @@ def project(s: Session, code: str, viewer: str) -> dict[str, Any]:
             "capacity_kwp": str(p.capacity_kwp), "open": p.stage != "handed_over",
             "money": _money_summary(s, p), "materials": mats,
             "materials_budget": _money(sum((Decimal(m["budget"]) for m in mats), Decimal(0))),
+            "plan": planned_vs_bought(mats),
             "has_bom_source": p.quotation_id is not None,
             "orders": orders(s, code), "requests": requests(s, code),
             "request_approver": who, "can_decide_requests": bool(acting)}
@@ -1181,7 +1205,7 @@ def projects(s: Session) -> list[dict[str, Any]]:
         "SELECT p.*, pa.name AS customer, (SELECT count(*) FROM project_materials m WHERE m.project_code = p.code) AS lines "
         "FROM projects p JOIN parties pa ON pa.id = p.party_id ORDER BY p.code")).all()
     return [{"code": r.code, "name": r.name, "customer": r.customer, "stage": r.stage, "materials": int(r.lines),
-             "money": _money_summary(s, r)} for r in rows]
+             "money": _money_summary(s, r), "plan": planned_vs_bought(materials(s, r.code)) if r.lines else None} for r in rows]
 
 
 def waiting_for(s: Session, email: str) -> dict[str, list[dict[str, Any]]]:

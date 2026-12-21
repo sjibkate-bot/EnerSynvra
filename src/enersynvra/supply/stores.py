@@ -284,14 +284,35 @@ def receipts(s: Session, order_id: Any = None, project: str | None = None) -> li
 
 # ---- stock and issues ---------------------------------------------------------------------------------------
 
+def serial_places(s: Session, location: str | None = None) -> dict[str, dict[str, Any]]:
+    """Where each serial number is now: the last place it arrived, by goods receipt or by issue from the store."""
+    rows = s.execute(text(
+        "SELECT DISTINCT ON (sn) sn, m.location, m.item_code, m.name, m.kind, m.ref_number, m.ref_id, m.for_project "
+        "FROM stock_moves m, jsonb_array_elements_text(m.serials) sn WHERE m.qty > 0 "
+        "ORDER BY sn, m.created_at DESC, CASE m.kind WHEN 'issue_in' THEN 0 ELSE 1 END"))
+    out = {r.sn: {"location": r.location, "item_code": r.item_code, "name": r.name, "kind": r.kind, "ref_number": r.ref_number,
+                  "ref_id": str(r.ref_id), "for_project": r.for_project} for r in rows}
+    return {k: v for k, v in out.items() if location is None or v["location"] == location}
+
+
+def _serials_by_item(places: dict[str, dict[str, Any]]) -> dict[str | None, list[str]]:
+    by: dict[str | None, list[str]] = {}
+    for sn, p in sorted(places.items()):
+        by.setdefault(p["item_code"], []).append(sn)
+    return by
+
+
 def store_stock(s: Session) -> list[dict[str, Any]]:
     rows = s.execute(text(
         "SELECT item_code, name, category, unit, sum(qty) AS qty, sum(value) AS value, "
         "string_agg(DISTINCT for_project, ', ') FILTER (WHERE kind = 'receipt') AS bought_for "
         "FROM stock_moves WHERE location = 'STORE' GROUP BY item_code, name, category, unit HAVING sum(qty) > 0 ORDER BY category, name"))
     labels = cat_labels(s)
+    sns = _serials_by_item(serial_places(s, STORE))
+    tracked = {r.code for r in s.execute(text("SELECT code FROM items WHERE serial_tracked"))}
     return [{"item_code": r.item_code, "name": r.name, "category": r.category, "category_label": labels.get(r.category, r.category),
-             "unit": r.unit, "qty": _qty(r.qty), "value": _money(r.value), "rate": _money(r.value / r.qty), "bought_for": r.bought_for or ""}
+             "unit": r.unit, "qty": _qty(r.qty), "value": _money(r.value), "rate": _money(r.value / r.qty), "bought_for": r.bought_for or "",
+             "serials": sns.get(r.item_code, []), "serial_tracked": r.item_code in tracked}
             for r in rows]
 
 
@@ -301,8 +322,10 @@ def at_site(s: Session, project: str) -> list[dict[str, Any]]:
         "sum(qty) FILTER (WHERE kind = 'receipt') AS delivered, sum(qty) FILTER (WHERE kind = 'issue_in') AS issued "
         "FROM stock_moves WHERE location = :p GROUP BY item_code, name, category, unit ORDER BY category, name"), {"p": project})
     labels = cat_labels(s)
+    sns = _serials_by_item(serial_places(s, project))
     return [{"item_code": r.item_code, "name": r.name, "category_label": labels.get(r.category, r.category), "unit": r.unit,
-             "qty": _qty(r.qty), "value": _money(r.value), "delivered": _qty(Decimal(r.delivered or 0)), "issued": _qty(Decimal(r.issued or 0))} for r in rows]
+             "qty": _qty(r.qty), "value": _money(r.value), "delivered": _qty(Decimal(r.delivered or 0)), "issued": _qty(Decimal(r.issued or 0)),
+             "serials": sns.get(r.item_code, []) if r.item_code else []} for r in rows]
 
 
 def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> dict[str, Any]:
@@ -324,8 +347,19 @@ def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> 
             raise ProcError(f"{st['name']}: only {st['qty']} {st['unit']} is in the store.")
         rate = Decimal(st["rate"])
         value = (qty * rate).quantize(CENT, ROUND_HALF_UP) if qty < Decimal(st["qty"]) else Decimal(st["value"])
+        # Serial numbers go with the units: choose which ones leave the store.
+        serials = _serials(raw.get("serials"))
+        in_store = set(st["serials"])
+        if serials or (st["serial_tracked"] and Decimal(len(in_store)) >= qty):
+            if Decimal(len(serials)) != qty:
+                raise ProcError(f"{st['name']}: choose the serial number of each one issued ({len(serials)} chosen for {_qty(qty)}).")
+            if len(set(serials)) != len(serials):
+                raise ProcError(f"{st['name']}: a serial number is chosen twice.")
+            stray = [sn for sn in serials if sn not in in_store]
+            if stray:
+                raise ProcError(f"{st['name']}: serial number {stray[0]} is not in the store.")
         lines.append({"item_code": st["item_code"], "name": st["name"], "category": st["category"], "unit": st["unit"],
-                      "qty": _qty(qty), "rate": _money(rate), "value": _money(value)})
+                      "qty": _qty(qty), "rate": _money(rate), "value": _money(value), "serials": serials})
     if not lines:
         raise ProcError("Add at least one item to issue.")
     total = sum((Decimal(x["value"]) for x in lines), Decimal(0))
@@ -340,8 +374,8 @@ def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> 
               {"id": iid, "n": number, "c": code, "on": on, "l": json.dumps(lines), "v": total,
                "nt": " ".join(str(body.get("note") or "").split())[:500], "j": jid, "e": email})
     for x in lines:
-        _move(s, STORE, x, -Decimal(x["qty"]), -Decimal(x["value"]), "issue_out", "issue", iid, number, code, [], email)
-        _move(s, code, x, Decimal(x["qty"]), Decimal(x["value"]), "issue_in", "issue", iid, number, code, [], email)
+        _move(s, STORE, x, -Decimal(x["qty"]), -Decimal(x["value"]), "issue_out", "issue", iid, number, code, x["serials"], email)
+        _move(s, code, x, Decimal(x["qty"]), Decimal(x["value"]), "issue_in", "issue", iid, number, code, x["serials"], email)
     return {"number": number, "project": code, "value": _money(total), "lines": lines}
 
 
@@ -726,9 +760,16 @@ def serial_lookup(s: Session, q: str) -> list[dict[str, Any]]:
         "v.name AS vendor FROM stock_moves m, jsonb_array_elements_text(m.serials) sn, goods_receipts g, purchase_orders o, vendors v "
         "WHERE m.kind = 'receipt' AND g.id = m.ref_id AND o.id = g.order_id AND v.id = g.vendor_id AND sn LIKE :q ORDER BY sn LIMIT 50"),
         {"q": f"%{q}%"})
-    return [{"serial": r.sn, "item": r.name, "receipt": r.ref_number, "receipt_id": str(r.ref_id), "received_on": r.received_on.isoformat(),
-             "order": r.order_number, "order_id": str(r.order_id), "vendor": r.vendor, "project": r.project_code,
-             "location": "store" if r.location == STORE else "site"} for r in rows]
+    places = serial_places(s)
+    out = []
+    for r in rows:
+        now = places.get(r.sn, {"location": r.location, "kind": "receipt", "ref_number": r.ref_number, "ref_id": str(r.ref_id)})
+        out.append({"serial": r.sn, "item": r.name, "receipt": r.ref_number, "receipt_id": str(r.ref_id), "received_on": r.received_on.isoformat(),
+                    "order": r.order_number, "order_id": str(r.order_id), "vendor": r.vendor, "project": r.project_code,
+                    "location": "store" if now["location"] == STORE else "site",
+                    "now_at": "store" if now["location"] == STORE else now["location"],
+                    "issue": now["ref_number"] if now["kind"] == "issue_in" else None})
+    return out
 
 
 _MOVE_SQL = (

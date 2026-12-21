@@ -717,3 +717,47 @@ def test_lines_not_on_the_materials_list(client):
     mats = client.get(f"{P}/projects/PRJ-002", headers=rohan).json()["materials"]
     joined = next(x for x in mats if x["id"] == line["material_id"])
     assert joined["source"] == "order" and joined["ordered"] == "2" and joined["left"] == "0" and joined["budget"] == "0.00"
+
+
+def test_serial_numbers_follow_issues_to_site(client):
+    rohan, meera = login(client, "purchase@iniksa.com"), login(client, "projects@iniksa.com")
+    r = client.post(f"{P}/projects/PRJ-002/requests", headers=rohan, json={"reason": "Spare inverters for the second block.",
+                                                                          "lines": [{"item_code": "INV-10", "qty": 3}]})
+    req = next(x for x in r.json()["requests"] if x["status"] == "pending")
+    client.post(f"{P}/requests/{req['id']}/decision", headers=meera, json={"approve": True})
+    oid, mid = _approved_order(client, "INV-10", "Deccan Power Electronics", 3, "62000", "Volta Grid")
+    r = client.post(f"{P}/orders/{oid}/receipts", headers=rohan,
+                    json={"location": "store", "challan_no": "DPE/310", "lines": [{"material_id": mid, "received": 3, "serials": "VG-7001 VG-7002 VG-7003"}]})
+    assert r.status_code == 201, r.text
+    store = {x["item_code"]: x for x in client.get(f"{P}/stock", headers=rohan).json()["store"]}
+    assert store["INV-10"]["serials"] == ["VG-7001", "VG-7002", "VG-7003"] and store["INV-10"]["serial_tracked"]
+    issue = lambda line: client.post(f"{P}/issues", headers=rohan, json={"project": "PRJ-002", "lines": [{"item_code": "INV-10", **line}]})
+    assert "choose the serial number of each" in issue({"qty": 2}).text
+    assert "not in the store" in issue({"qty": 1, "serials": ["VG-9999"]}).text
+    assert "chosen twice" in issue({"qty": 2, "serials": ["VG-7001", "VG-7001"]}).text
+    r = issue({"qty": 2, "serials": ["VG-7001", "VG-7003"]})
+    assert r.status_code == 201 and r.json()["lines"][0]["serials"] == ["VG-7001", "VG-7003"]
+    store = {x["item_code"]: x for x in client.get(f"{P}/stock", headers=rohan).json()["store"]}
+    assert store["INV-10"]["serials"] == ["VG-7002"]
+    site = client.get(f"{P}/projects/PRJ-002/site", headers=rohan).json()["at_site"]
+    assert next(x for x in site if x["item_code"] == "INV-10")["serials"] == ["VG-7001", "VG-7003"]
+    hits = {h["serial"]: h for h in client.get(f"{P}/serials?q=vg-700", headers=rohan).json()}
+    assert hits["VG-7001"]["now_at"] == "PRJ-002" and hits["VG-7001"]["issue"].startswith("ISS-")
+    assert hits["VG-7002"]["now_at"] == "store" and hits["VG-7002"]["issue"] is None
+
+
+def test_bill_of_materials_against_what_was_bought(client):
+    rohan = login(client, "purchase@iniksa.com")
+    p = client.get(f"{P}/projects/PRJ-002", headers=rohan).json()
+    plan, mats = p["plan"], p["materials"]
+    D = lambda k: sum(Decimal(m[k]) for m in mats)  # noqa: E731
+    assert plan["lines"] == len(mats)
+    assert Decimal(plan["ordered"]) == D("ordered_value")
+    assert Decimal(plan["in_progress"]) == D("in_progress_value")
+    assert Decimal(plan["expected"]) == Decimal(plan["ordered"]) + Decimal(plan["in_progress"]) + Decimal(plan["not_ordered"])
+    assert Decimal(plan["planned"]) == sum(Decimal(m["budget"]) for m in mats if m["source"] == "bom")
+    for m in mats:
+        if m["source"] != "order":
+            assert Decimal(m["price_difference"]) == Decimal(m["ordered_value"]) - Decimal(m["ordered_at_budget"])
+    rows = {x["code"]: x for x in client.get(f"{P}/overview", headers=rohan).json()["projects"]}
+    assert rows["PRJ-002"]["plan"] == plan

@@ -1550,3 +1550,9 @@ table.data.order-lines td input.make-in { width: 10em; min-width: 8em; flex: non
 .line-extra { display: inline-block; margin-left: 6px; }
 fieldset.choice-list { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
 fieldset.choice-list legend { padding: 0; margin-bottom: 4px; }
+
+/* Serial numbers chosen on an issue, and listed at site */
+.serial-pick { border: 0; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.serial-pick legend { padding: 0; margin-bottom: 2px; }
+.serial-pick label { display: inline-flex; gap: 6px; align-items: center; font-size: var(--t-s); font-variant-numeric: tabular-nums; }
+.serial-list { word-break: break-word; }

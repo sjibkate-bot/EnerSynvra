@@ -9,6 +9,7 @@ import { ago, date, inr, inr2, inrCompact, stageLabel } from "../../lib/format";
 import {
   CATEGORY_LABEL, CHARGE_BASES, CHARGE_KINDS, Category, Charge, ChargeBasis, Material, MaterialRequest, Money, RequestDetail, VendorPerformance, Order, OrderRow, REQUEST_PILL, STATUS_PILL, Supply, Vendor,
   useItemMaster, useItems, useOverview, useProjectProcurement, useSite, useVendors,
+  Plan,
 } from "../../lib/supply";
 import { LoadError, Loading } from "../Dashboard";
 import { ExtraLines, ForWhat, GLine, GeneralOrderDialog, NewPurchase, extraBody, forText } from "./General";
@@ -188,6 +189,19 @@ export function ProcurementProjects() {
             </table>
           </div>
           <p className="fine">Left is the budget less spent, committed and waiting for approval. An approved order moves its value from the estimate to complete into committed.</p>
+        </div>
+      </section>
+      <section className="panel" aria-labelledby="pvb-h">
+        <div className="panel-head"><h2 id="pvb-h">Bill of materials against what was bought</h2><span className="aside">Materials only, at budget rates</span></div>
+        <div className="panel-body table-wrap">
+          <table className="data">
+            <thead><tr><th>Project</th><th className="r">Bill of materials</th><th className="r">Added since</th><th className="r">Ordered</th><th className="r">In draft or approval</th>
+              <th className="r">Paid above budget rates</th><th className="r">Still to order</th><th className="r">Expected in all</th><th className="r">Lines received</th></tr></thead>
+            <tbody>
+              {q.data.projects.filter((p) => p.plan).map((p) => <PlanRow key={p.code} code={p.code} plan={p.plan!} />)}
+            </tbody>
+          </table>
+          <p className="fine">Added since: lines from approved requests at their budget, plus lines bought on orders that were not on the list. Expected in all is what is ordered, plus orders in draft or approval at their rates, plus what is still to order at budget rates; compare it with the bill of materials and what was added since.</p>
         </div>
       </section>
     </Shell>
@@ -570,6 +584,8 @@ export function ProjectProcurementPage() {
       </section>
       <section className="panel"><div className="panel-body"><BudgetBar m={p.money} />{LEGEND}</div></section>
 
+      {p.materials.length > 0 && <PlanPanel plan={p.plan} />}
+
       <section className="panel" aria-labelledby="mat-h">
         <div className="panel-head"><h2 id="mat-h">Materials list</h2><span className="aside">{p.materials.length} lines</span></div>
         <div className="panel-body">
@@ -578,7 +594,7 @@ export function ProjectProcurementPage() {
           ) : (
             <div className="table-wrap">
               <table className="data">
-                <thead><tr><th>Item</th><th className="r">Needed</th><th className="r">Ordered</th><th className="r">Received</th><th className="r">In draft or approval</th><th className="r">Left to order</th><th className="r">Budget rate</th><th className="r">Budget</th></tr></thead>
+                <thead><tr><th>Item</th><th className="r">Needed</th><th className="r">Ordered</th><th className="r">Received</th><th className="r">In draft or approval</th><th className="r">Left to order</th><th className="r">Budget rate</th><th className="r">Budget</th><th className="r">Ordered value</th></tr></thead>
                 <tbody>
                   {p.materials.map((m) => (
                     <tr key={m.id}>
@@ -591,6 +607,9 @@ export function ProjectProcurementPage() {
                       <td className={`r num${Number(m.left) === 0 ? " muted" : ""}`}><strong>{m.left}</strong></td>
                       <td className="r num">{inr(m.budget_rate)}</td>
                       <td className="r num">{inr(m.budget)}</td>
+                      <td className="r num nowrap">{Number(m.ordered_value) ? inr(m.ordered_value) : "–"}
+                        {Number(m.price_difference) !== 0 && <span className={`sub${Number(m.price_difference) > 0 ? " bad-text" : ""}`}>
+                          {Number(m.price_difference) > 0 ? "+" : "−"}{inr(Math.abs(Number(m.price_difference)))} against budget</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -661,7 +680,8 @@ function AtSite({ code }: { code: string }) {
         <table className="data">
           <thead><tr><th>Item</th><th className="r">Delivered to site</th><th className="r">Issued from store</th><th className="r">Total</th><th className="r">Value</th></tr></thead>
           <tbody>{q.data.at_site.map((x) => (
-            <tr key={x.name}><td>{x.name}<span className="sub">{x.category_label}</span></td><td className="r num">{Number(x.delivered) ? x.delivered : "–"}</td>
+            <tr key={x.name}><td>{x.name}<span className="sub">{x.category_label}</span>
+              {x.serials.length > 0 && <span className="sub serial-list">Serial numbers: {x.serials.join(", ")}</span>}</td><td className="r num">{Number(x.delivered) ? x.delivered : "–"}</td>
               <td className="r num">{Number(x.issued) ? x.issued : "–"}</td><td className="r num nowrap"><strong>{x.qty}</strong> {x.unit}</td><td className="r num">{inr(x.value)}</td></tr>
           ))}</tbody>
         </table>
@@ -822,3 +842,36 @@ function RequestDialog({ code, approver, onClose, onDone }: { code: string; appr
 
 export type { DraftLine };
 export { Shell as ProcurementShell, errorText, Notice, date as fmtDate };
+
+function PlanRow({ code, plan: x }: { code: string; plan: Plan }) {
+  const added = Number(x.added_by_requests) + Number(x.unbudgeted);
+  const over = Number(x.expected) - Number(x.planned);
+  return (
+    <tr>
+      <td><Link to={`/app/procurement/projects/${code}`}><strong>{code}</strong></Link></td>
+      <td className="r num">{inrCompact(x.planned)}</td>
+      <td className="r num">{added ? inrCompact(added) : "–"}{Number(x.unbudgeted) > 0 && <span className="sub bad-text">{inrCompact(x.unbudgeted)} unbudgeted</span>}</td>
+      <td className="r num">{Number(x.ordered) ? inrCompact(x.ordered) : "–"}</td>
+      <td className="r num">{Number(x.in_progress) ? inrCompact(x.in_progress) : "–"}</td>
+      <td className={`r num${Number(x.price_difference) > 0 ? " bad-text" : ""}`}>{Number(x.price_difference) ? inrCompact(x.price_difference) : "–"}</td>
+      <td className="r num">{Number(x.not_ordered) ? inrCompact(x.not_ordered) : "–"}</td>
+      <td className="r num">{inrCompact(x.expected)}{over !== 0 && <span className={`sub${over > 0 ? " bad-text" : ""}`}>{over > 0 ? "+" : "−"}{inrCompact(Math.abs(over))} against the plan</span>}</td>
+      <td className="r num">{x.lines_received} of {x.lines}</td>
+    </tr>
+  );
+}
+
+function PlanPanel({ plan: x }: { plan: Plan }) {
+  const added = Number(x.added_by_requests) + Number(x.unbudgeted);
+  const over = Number(x.expected) - Number(x.planned);
+  return (
+    <section className="panel kpis" aria-label="Bill of materials against what was bought">
+      <Kpi label="Bill of materials" value={inrCompact(x.planned)} sub={added ? `Plus ${inrCompact(added)} added since${Number(x.unbudgeted) ? `, ${inrCompact(x.unbudgeted)} unbudgeted` : ""}` : "Nothing added since"} />
+      <Kpi label="Ordered" value={inrCompact(x.ordered)} sub={`${x.lines_ordered} of ${x.lines} lines fully ordered${Number(x.in_progress) ? `; ${inrCompact(x.in_progress)} more in draft or approval` : ""}`} />
+      <Kpi label="Paid above budget rates" value={Number(x.price_difference) ? inrCompact(x.price_difference) : "–"} tone={Number(x.price_difference) > 0 ? "bad" : undefined}
+           sub={Number(x.price_difference) < 0 ? "Bought below budget rates" : "On ordered quantities"} />
+      <Kpi label="Expected in all" value={inrCompact(x.expected)} tone={over > 0 ? "bad" : undefined}
+           sub={`${over > 0 ? "+" : over < 0 ? "−" : ""}${over ? inrCompact(Math.abs(over)) + " against the bill of materials" : "Same as the bill of materials"}; ${x.lines_received} of ${x.lines} lines received`} />
+    </section>
+  );
+}

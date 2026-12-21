@@ -18,7 +18,7 @@ type RegRow = Receipt & {
   lines: (Receipt["lines"][number] & { billed?: string; unbilled?: string })[];
 };
 type Register = { receipts: RegRow[]; vendors: { id: string; name: string }[]; projects: { code: string; name: string }[] };
-type Serial = { serial: string; item: string; receipt: string; receipt_id: string; received_on: string; order: string; order_id: string; vendor: string; project: string; location: string };
+type Serial = { serial: string; item: string; receipt: string; receipt_id: string; received_on: string; order: string; order_id: string; vendor: string; project: string; location: string; now_at: string; issue: string | null };
 const BILL_LABEL = { billed: "Billed", partly: "Partly billed", none: "Not billed" } as const;
 const BILL_PILL = { billed: "pill pill-good", partly: "pill pill-warning", none: "pill" } as const;
 
@@ -116,7 +116,9 @@ function SerialLookup() {
           <ul className="change-list">
             {(q.data ?? []).map((x) => (
               <li key={x.serial + x.receipt}><strong>{x.serial}</strong>: {x.item} · received {date(x.received_on)} on <Link to={`/app/procurement/receipts/${x.receipt_id}`}>{x.receipt}</Link>
-                {" "}against <Link to={`/app/procurement/orders/${x.order_id}`}>{x.order}</Link> from {x.vendor} · {x.project} {x.location}</li>
+                {" "}against <Link to={`/app/procurement/orders/${x.order_id}`}>{x.order}</Link> from {x.vendor}
+                {x.project ? ` for ${x.project}` : ""}. <strong>Now {x.now_at === "store" ? "in the store" : <>at the <Link to={`/app/procurement/projects/${x.now_at}`}>{x.now_at}</Link> site</>}</strong>
+                {x.issue ? `, issued on ${x.issue}` : ""}.</li>
             ))}
           </ul>
         ))}
