@@ -1,4 +1,4 @@
-# Enervelo API (FastAPI). Also used by the one-off "setup" service for migrations and demo data.
+# EnerVelo API (FastAPI). Also used by the one-off "setup" service for migrations and demo data.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

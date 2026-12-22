@@ -1,4 +1,4 @@
-# Enervelo
+# EnerVelo
 
 **Everything Connected. Business Accelerated.**
 ERP · EPC · AI · IoT · Predictive Maintenance

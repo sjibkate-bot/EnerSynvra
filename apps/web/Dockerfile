@@ -1,4 +1,4 @@
-# Enervelo web app: build with Node, serve with nginx (which also proxies /api to the API).
+# EnerVelo web app: build with Node, serve with nginx (which also proxies /api to the API).
 FROM node:22-alpine AS build
 WORKDIR /web
 COPY package.json package-lock.json ./

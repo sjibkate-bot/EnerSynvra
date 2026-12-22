@@ -40,7 +40,7 @@ export default function Landing() {
         <section className="hero">
           <h1>From the first enquiry to year twenty-five of the plant.</h1>
           <p className="hero-lede">
-            Enervelo runs a solar EPC business on one record: leads, surveys, quotes, purchases, installation,
+            EnerVelo runs a solar EPC business on one record: leads, surveys, quotes, purchases, installation,
             the ledger and every inverter you have commissioned.
           </p>
           <div className="hero-actions">
@@ -49,7 +49,7 @@ export default function Landing() {
           </div>
         </section>
 
-        <section className="trace-wrap" aria-label="One project traced through Enervelo">
+        <section className="trace-wrap" aria-label="One project traced through EnerVelo">
           <div className="trace-caption">
             <span><strong>One project, one record.</strong> A 250 kWp rooftop, followed through every module.</span>
             <span>Sample project</span>
@@ -102,7 +102,7 @@ export default function Landing() {
               </div>
               <div>
                 <h3>Tally stays in the loop</h3>
-                <p>Enervelo is designed to send vouchers to Tally, so your CA keeps filing as today while projects run here.</p>
+                <p>EnerVelo is designed to send vouchers to Tally, so your CA keeps filing as today while projects run here.</p>
               </div>
               <div>
                 <h3>Each company sealed off</h3>
@@ -115,7 +115,7 @@ export default function Landing() {
         <section className="site-cta">
           <div className="band-inner">
             <div>
-              <h2>See a solar EPC run on Enervelo</h2>
+              <h2>See a solar EPC run on EnerVelo</h2>
               <p className="band-intro">The demo company has live projects, a pipeline and a balanced ledger.</p>
             </div>
             <div>
@@ -126,7 +126,7 @@ export default function Landing() {
       </main>
 
       <footer className="site-footer">
-        <span>Enervelo · Everything Connected. Business Accelerated.</span>
+        <span>EnerVelo · Everything Connected. Business Accelerated.</span>
         <span>An Iniksa Technologies product</span>
       </footer>
     </div>

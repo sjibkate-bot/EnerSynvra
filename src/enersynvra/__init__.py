@@ -1,4 +1,4 @@
-"""Enervelo - Everything Connected. Business Accelerated.
+"""EnerVelo - Everything Connected. Business Accelerated.
 
 An Iniksa Technologies product.
 """

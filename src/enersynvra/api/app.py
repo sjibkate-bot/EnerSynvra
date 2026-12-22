@@ -1,4 +1,4 @@
-"""Enervelo API application.
+"""EnerVelo API application.
 
     uvicorn enersynvra.api.app:app --reload
 """
@@ -12,7 +12,7 @@ from .. import __version__
 from ..platform.config import settings
 from . import approvals, commercial, crm, engineering, execution, finance, records, routes, settings as settings_api, supply
 
-app = FastAPI(title="Enervelo API", version=__version__,
+app = FastAPI(title="EnerVelo API", version=__version__,
               description="Everything Connected. Business Accelerated. - an Iniksa Technologies product")
 app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_credentials=False,
                    allow_methods=["*"], allow_headers=["Authorization", "Content-Type"])

@@ -211,7 +211,7 @@ def download(attachment_id: UUID, token: str = Query(...), download: bool = Fals
     try:
         claims = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], options={"require": ["exp", "aid", "tid"]})
     except jwt.PyJWTError:
-        raise HTTPException(403, "This file link has expired. Open the file again from Enervelo.") from None
+        raise HTTPException(403, "This file link has expired. Open the file again from EnerVelo.") from None
     if claims.get("purpose") != "file" or claims["aid"] != str(attachment_id):
         raise HTTPException(403, "This link is not valid for this file.")
     with db.tenant_session(UUID(claims["tid"])) as s:

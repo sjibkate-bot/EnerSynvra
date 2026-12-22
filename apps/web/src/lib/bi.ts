@@ -126,10 +126,10 @@ async function save(sheets: { name: string; data: Cell[][]; widths: number[] }[]
 export async function exportCharts(charts: ChartDef[], title: string, stamp: string) {
   const used = new Set<string>();
   await save(charts.map((c) => ({ name: sheetName(c.title, used), data: chartSheet(c, stamp), widths: [34, ...c.series.map(() => 18)] })),
-    `Enervelo ${title} ${new Date().toISOString().slice(0, 10)}.xlsx`);
+    `EnerVelo ${title} ${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 export async function exportDrill<R>(d: Drill<R>, items: R[], stamp: string) {
   await save([{ name: sheetName(d.title, new Set()), data: drillSheet(d, items, stamp), widths: d.columns.map((c) => (c.kind === "text" || !c.kind ? 30 : 16)) }],
-    `Enervelo ${d.title.replace(/[^\w\s-]/g, "")} ${new Date().toISOString().slice(0, 10)}.xlsx`);
+    `EnerVelo ${d.title.replace(/[^\w\s-]/g, "")} ${new Date().toISOString().slice(0, 10)}.xlsx`);
 }

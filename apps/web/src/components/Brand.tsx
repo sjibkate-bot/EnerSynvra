@@ -1,20 +1,20 @@
 import { Link } from "react-router-dom";
 
-/** The Enervelo mark on its own (for small spaces). */
+/** The EnerVelo mark on its own (for small spaces). */
 export function Mark({ size = 28 }: { size?: number }) {
   return <img src="/brand/enervelo-mark.png" width={size} height={size} alt="" />;
 }
 
-/** The full Enervelo logo. Use `onDark` on navy or photo backgrounds. */
+/** The full EnerVelo logo. Use `onDark` on navy or photo backgrounds. */
 export function Wordmark({ to = "/", onDark = false, height = 32 }: { to?: string; onDark?: boolean; height?: number }) {
   return (
-    <Link to={to} className="wordmark" aria-label="Enervelo home">
+    <Link to={to} className="wordmark" aria-label="EnerVelo home">
       {onDark ? (
-        <img src="/brand/enervelo-logo-white.svg" alt="Enervelo" height={height} width={Math.round(height * 4.125)} />
+        <img src="/brand/enervelo-logo-white.svg" alt="EnerVelo" height={height} width={Math.round(height * 4.125)} />
       ) : (
         <>
           {/* The navy logo on light screens, the white one in dark mode. */}
-          <img className="logo-for-light" src="/brand/enervelo-logo.svg" alt="Enervelo" height={height} width={Math.round(height * 4.125)} />
+          <img className="logo-for-light" src="/brand/enervelo-logo.svg" alt="EnerVelo" height={height} width={Math.round(height * 4.125)} />
           <img className="logo-for-dark" src="/brand/enervelo-logo-white.svg" alt="" height={height} width={Math.round(height * 4.125)} />
         </>
       )}
