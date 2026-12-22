@@ -10,12 +10,12 @@ export function Wordmark({ to = "/", onDark = false, height = 32 }: { to?: strin
   return (
     <Link to={to} className="wordmark" aria-label="Enervelo home">
       {onDark ? (
-        <img src="/brand/enervelo-logo-white.png" alt="Enervelo" height={height} width={Math.round(height * 4.05)} />
+        <img src="/brand/enervelo-logo-white.svg" alt="Enervelo" height={height} width={Math.round(height * 4.125)} />
       ) : (
         <>
           {/* The navy logo on light screens, the white one in dark mode. */}
-          <img className="logo-for-light" src="/brand/enervelo-logo.png" alt="Enervelo" height={height} width={Math.round(height * 4.05)} />
-          <img className="logo-for-dark" src="/brand/enervelo-logo-white.png" alt="" height={height} width={Math.round(height * 4.05)} />
+          <img className="logo-for-light" src="/brand/enervelo-logo.svg" alt="Enervelo" height={height} width={Math.round(height * 4.125)} />
+          <img className="logo-for-dark" src="/brand/enervelo-logo-white.svg" alt="" height={height} width={Math.round(height * 4.125)} />
         </>
       )}
     </Link>
