@@ -4,9 +4,9 @@ Date: 2026-12-13 · Status: accepted (proof of concept)
 
 ## Context
 
-EnerSynvra must turn operational events (receipts, bills, issues, invoices,
+Enervelo must turn operational events (receipts, bills, issues, invoices,
 receipts) into accounting entries without hard-coded account numbers, for
-customers who keep Tally and, later, for customers on EnerSynvra's own ledger.
+customers who keep Tally and, later, for customers on Enervelo's own ledger.
 
 ## Decision
 

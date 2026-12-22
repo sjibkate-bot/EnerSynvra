@@ -1,4 +1,4 @@
-"""EnerSynvra - The Intelligent Operating System for Renewable Energy.
+"""Enervelo - Everything Connected. Business Accelerated.
 
 An Iniksa Technologies product.
 """

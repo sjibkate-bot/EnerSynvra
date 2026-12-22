@@ -1,6 +1,6 @@
-# EnerSynvra
+# Enervelo
 
-**The Intelligent Operating System for Renewable Energy**
+**Everything Connected. Business Accelerated.**
 ERP · EPC · AI · IoT · Predictive Maintenance
 *An Iniksa Technologies Product*
 

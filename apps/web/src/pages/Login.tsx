@@ -22,7 +22,7 @@ export default function Login() {
       await login(email.trim(), password);
       navigate("/app", { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "EnerSynvra could not be reached. Check your connection and try again.");
+      setError(err instanceof ApiError ? err.message : "Enervelo could not be reached. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -44,7 +44,7 @@ export default function Login() {
       <main className="login-form-wrap">
         <div className="login-tools"><ThemeToggle /></div>
         <form className="login-form" onSubmit={submit} noValidate>
-          <h1>Sign in to EnerSynvra</h1>
+          <h1>Sign in to Enervelo</h1>
           <p>Use the email your company administrator invited.</p>
 
           <div className="field">

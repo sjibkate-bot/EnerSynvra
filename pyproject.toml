@@ -1,7 +1,7 @@
 [project]
 name = "enersynvra"
 version = "0.1.0"
-description = "EnerSynvra - The Intelligent Operating System for Renewable Energy (Iniksa Technologies)"
+description = "Enervelo - Everything Connected. Business Accelerated. (Iniksa Technologies)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

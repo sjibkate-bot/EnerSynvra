@@ -86,7 +86,7 @@ def cmd_simulate(path: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="enersynvra-posting", description="EnerSynvra posting engine PoC")
+    parser = argparse.ArgumentParser(prog="enersynvra-posting", description="Enervelo posting engine PoC")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("rules", help="list the India EPC rule set")
     sub.add_parser("golden", help="post the blueprint golden scenario and check control totals")
