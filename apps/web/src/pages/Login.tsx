@@ -65,7 +65,7 @@ export default function Login() {
           </button>
 
           <div className="demo-hint">
-            Demo company: <code>demo@iniksa.com</code> with password <code>EnerSynvra@2026</code>
+            Demo company: <code>demo@iniksa.com</code> with password <code>EnerVelo@2027</code>
           </div>
         </form>
       </main>

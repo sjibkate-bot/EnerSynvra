@@ -54,7 +54,7 @@ npm install
 npm run dev                             # http://localhost:5173  (proxies /api to port 8000)
 ```
 
-Sign in with **demo@iniksa.com** / **EnerSynvra@2026** (Admin, the only role that sees Settings).
+Sign in with **demo@iniksa.com** / **EnerVelo@2027** (Admin, the only role that sees Settings).
 Other demo users, same password, one per role:
 
 | Email | Role | What they see |

@@ -32,7 +32,7 @@ from enersynvra.posting.pg_ledger import PostgresLedger  # noqa: E402
 from enersynvra.posting.templates import india_epc as t  # noqa: E402
 
 DEMO_EMAIL = "demo@iniksa.com"
-DEMO_PASSWORD = "EnerSynvra@2026"
+DEMO_PASSWORD = "EnerVelo@2027"
 
 
 def _server_url(url: str) -> str:
