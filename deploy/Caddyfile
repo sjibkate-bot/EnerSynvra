@@ -1,0 +1,21 @@
+# Caddy gets and renews the HTTPS certificate for the domain by itself (Let's Encrypt),
+# and sends plain-HTTP visitors to HTTPS. It forwards everything to the web container,
+# which serves the app and passes /api to the API.
+{$DOMAIN} {
+	encode gzip
+
+	# Site videos can be up to 250 MB.
+	request_body {
+		max_size 260MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy web:80
+}

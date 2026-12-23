@@ -1,0 +1,84 @@
+# EnerVelo on a public server (for example demo.enervelo.com on DigitalOcean).
+#
+#   Set up once with deploy/setup.sh, which writes .env and starts this file.
+#   Afterwards:  docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Differences from docker-compose.yml (the laptop copy):
+#   - Caddy in front gets and renews the HTTPS certificate for $DOMAIN, on ports 80 and 443 only.
+#   - The database, API and web containers have no ports open to the internet.
+#   - Every password and the signing key come from .env on the server; the API refuses to start
+#     with the laptop defaults.
+#   - The sign-in page does not show a demo password.
+
+name: enervelo
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: enersynvra
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d enersynvra"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  setup:
+    build: .
+    command: ["sh", "-c", "python scripts/db.py migrate && python scripts/db.py seed"]
+    environment: &app-env
+      ENERSYNVRA_ENV: production
+      ENERSYNVRA_DATABASE_URL: postgresql+psycopg://enersynvra_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/enersynvra
+      ENERSYNVRA_ADMIN_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@db:5432/enersynvra
+      ENERSYNVRA_APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      ENERSYNVRA_DEMO_PASSWORD: ${DEMO_PASSWORD:?set DEMO_PASSWORD in .env}
+      ENERSYNVRA_JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ENERSYNVRA_CORS_ORIGINS: https://${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - files:/data/files
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    environment: *app-env
+    volumes:
+      - files:/data/files
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build: ./apps/web
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  files:
+  caddy_data:
+  caddy_config:

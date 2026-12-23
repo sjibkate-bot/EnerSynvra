@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..platform import db
 from ..platform import branding, roles, tenant_config
 from ..platform.access import LEVEL_LABELS, MODULES, allows
+from ..platform import signin_guard
 from ..platform.auth import Principal, hash_password, issue_token, verify_password
 from .deps import UserContext, current_user, load_context, require_access, signed_in, tenant_db, user_context
 from ..posting.pg_ledger import PostgresLedger
@@ -50,13 +51,33 @@ def user_payload(s: Session, ctx: UserContext) -> dict[str, Any]:
                         for k, label in MODULES]}
 
 
+def _client_address(request: Request) -> str:
+    """The visitor's address. Behind the proxies, the first X-Forwarded-For entry is the one Caddy saw."""
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+
+
 @router.post("/auth/login")
-def login(body: LoginIn) -> dict[str, Any]:
+def login(body: LoginIn, request: Request) -> dict[str, Any]:
+    address = _client_address(request)
+    if signin_guard.address_blocked(address):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "Too many wrong passwords from this connection. Try again in a few minutes.")
     with db.session() as s:
+        minutes = signin_guard.locked_minutes(s, body.email)
+        if minutes is not None:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                f"Too many wrong passwords for this email. Try again in {minutes} minute"
+                                f"{'' if minutes == 1 else 's'}, or ask your administrator.")
         row = s.execute(text("SELECT user_id, tenant_id, password_hash, active FROM auth_lookup(:e)"), {"e": body.email}).first()
     ok = verify_password(row[2] if row else None, body.password)
     if not row or not ok:
+        with db.session() as s:
+            signin_guard.record_failure(s, body.email)
+        signin_guard.address_failed(address)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email or password is incorrect.")
+    with db.session() as s:
+        signin_guard.clear(s, body.email)
     if not row[3]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This account has been deactivated. Ask your administrator.")
     with db.tenant_session(row[1]) as s:

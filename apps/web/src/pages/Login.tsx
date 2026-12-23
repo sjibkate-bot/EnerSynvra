@@ -1,5 +1,5 @@
 import { ThemeToggle } from "../components/ThemeToggle";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Wordmark } from "../components/Brand";
 import { ApiError, login } from "../lib/api";
@@ -10,6 +10,11 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  // The demo password shows on laptop copies only; a public copy says demo_logins: false.
+  const [demoHint, setDemoHint] = useState(false);
+  useEffect(() => {
+    fetch("/api/health").then((r) => r.json()).then((h) => setDemoHint(h.demo_logins === true)).catch(() => setDemoHint(false));
+  }, []);
   const [error, setError] = useState<string | null>(
     params.get("expired") ? "Your session has expired. Sign in again." : null,
   );
@@ -64,9 +69,11 @@ export default function Login() {
             {busy ? "Signing in…" : "Sign in"}
           </button>
 
-          <div className="demo-hint">
-            Demo company: <code>demo@iniksa.com</code> with password <code>EnerVelo@2027</code>
-          </div>
+          {demoHint && (
+            <div className="demo-hint">
+              Demo company: <code>demo@iniksa.com</code> with password <code>EnerVelo@2027</code>
+            </div>
+          )}
         </form>
       </main>
     </div>

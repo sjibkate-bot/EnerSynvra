@@ -21,6 +21,29 @@ class Settings:
     cors_origins: tuple[str, ...] = tuple(
         o for o in os.environ.get("ENERSYNVRA_CORS_ORIGINS", "http://localhost:5173").split(",") if o
     )
+    # "production" on any copy that is reachable from the internet.
+    env: str = os.environ.get("ENERSYNVRA_ENV", "development")
+
+    @property
+    def production(self) -> bool:
+        return self.env == "production"
+
+
+DEV_JWT_SECRETS = {"dev-only-change-me-in-production-0123456789", "local-docker-secret-change-me-before-any-real-use"}
+
+
+def production_problems(s: Settings) -> list[str]:
+    """Reasons a production copy must not start. Empty on a copy that is safe to run in public."""
+    if not s.production:
+        return []
+    problems = []
+    if s.jwt_secret in DEV_JWT_SECRETS or len(s.jwt_secret) < 32:
+        problems.append("ENERSYNVRA_JWT_SECRET must be set to a random value of at least 32 characters.")
+    if ":enersynvra_app@" in s.database_url:
+        problems.append("The app's database password is still the default; set ENERSYNVRA_APP_DB_PASSWORD.")
+    if ":postgres@" in s.admin_database_url:
+        problems.append("The database owner password is still the default; set POSTGRES_PASSWORD.")
+    return problems
 
 
 settings = Settings()

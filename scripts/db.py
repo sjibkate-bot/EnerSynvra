@@ -3,6 +3,7 @@
     python scripts/db.py migrate        # create database if missing, apply migrations/*.sql in order
     python scripts/db.py seed           # load the demo tenant (Iniksa Demo EPC)
     python scripts/db.py reset          # drop and recreate the database, then migrate and seed
+    python scripts/db.py set-passwords  # give every user ENERSYNVRA_DEMO_PASSWORD (e.g. on a public copy)
 
 Uses ENERSYNVRA_ADMIN_DATABASE_URL (owner) for schema changes and the app role,
 with row-level security, for loading tenant data.
@@ -10,6 +11,7 @@ with row-level security, for loading tenant data.
 
 from __future__ import annotations
 
+import os
 import json
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -32,7 +34,8 @@ from enersynvra.posting.pg_ledger import PostgresLedger  # noqa: E402
 from enersynvra.posting.templates import india_epc as t  # noqa: E402
 
 DEMO_EMAIL = "demo@iniksa.com"
-DEMO_PASSWORD = "EnerVelo@2027"
+# A public copy sets its own password; the default is for laptops only.
+DEMO_PASSWORD = os.environ.get("ENERSYNVRA_DEMO_PASSWORD") or "EnerVelo@2027"
 
 
 def _server_url(url: str) -> str:
@@ -64,6 +67,12 @@ def migrate(admin_url: str) -> None:
                 cur.execute(f.read_text())
             c.execute(text("INSERT INTO schema_migrations (name) VALUES (:n)"), {"n": f.name})
         print(f"applied {f.name}")
+    app_pw = os.environ.get("ENERSYNVRA_APP_DB_PASSWORD")
+    if app_pw:  # the app's own login gets the server's password instead of the default
+        with eng.begin() as c:
+            c.execute(text("SELECT set_config('enervelo.pw', :p, true)"), {"p": app_pw})
+            c.execute(text("DO $$ BEGIN EXECUTE format('ALTER ROLE enersynvra_app PASSWORD %L', "
+                           "current_setting('enervelo.pw')); END $$"))
     eng.dispose()
 
 
@@ -351,8 +360,19 @@ def seed(admin_url: str, app_url: str, tenant_name: str = "Iniksa Demo EPC", use
             seed_water(s)
         tb = engine.ledger.trial_balance(t.COMPANY)
         assert sum(tb.values(), Decimal(0)) == 0, "seeded ledger does not balance"
-    print(f"seeded tenant '{tenant_name}' ({tid}); sign in as {DEMO_EMAIL} / {DEMO_PASSWORD}")
+    shown = "the password set for this server" if settings.production else DEMO_PASSWORD
+    print(f"seeded tenant '{tenant_name}' ({tid}); sign in as {DEMO_EMAIL} / {shown}")
     return tid
+
+
+def set_passwords(admin_url: str) -> None:
+    """Give every user the current demo password (ENERSYNVRA_DEMO_PASSWORD), e.g. after changing it."""
+    eng = create_engine(admin_url)
+    with eng.begin() as c:
+        n = c.execute(text("UPDATE users SET password_hash = :h"), {"h": hash_password(DEMO_PASSWORD)}).rowcount
+        c.execute(text("DELETE FROM sign_in_failures"))
+    eng.dispose()
+    print(f"password updated for {n} users")
 
 
 def main() -> None:
@@ -365,6 +385,8 @@ def main() -> None:
         migrate(settings.admin_database_url)
     elif cmd == "seed":
         seed(settings.admin_database_url, settings.database_url)
+    elif cmd == "set-passwords":
+        set_passwords(settings.admin_database_url)
     else:
         sys.exit(__doc__)
 
