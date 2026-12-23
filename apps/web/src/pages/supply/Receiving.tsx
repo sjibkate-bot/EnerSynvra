@@ -1,3 +1,4 @@
+import { ListTools, matches, useListQuery } from "../../components/ListTools";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -346,21 +347,27 @@ export function ProcurementStock() {
   const me = useMe().data;
   const [issuing, setIssuing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useListQuery();
   if (q.isLoading || !me) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
   const d = q.data;
+  const store = d.store.filter((x) => matches(search, x.item_code, x.name, x.category_label, x.bought_for, ...x.serials));
+  const receipts = d.receipts.filter((g) => matches(search, g.number, g.vendor, g.order_number, g.challan_no, g.project, ...g.lines.flatMap((l) => [l.name, ...l.serials])));
+  const issues = d.issues.filter((x) => matches(search, x.number, x.project, x.created_by, ...x.lines.flatMap((l) => [l.name, ...(l.serials ?? [])])));
   const total = d.store.reduce((t, x) => t + Number(x.value), 0);
   return (
     <ProcurementShell title="Procurement" summary="What is in the store at average cost, what was received, and what was issued to site."
                       action={allows(me, "supply", "edit") && d.store.length > 0 ? <button className="btn btn-primary" onClick={() => setIssuing(true)}>Issue to a project</button> : undefined}>
       <Notice text={notice} onClose={() => setNotice(null)} />
+      <ListTools q={search} setQ={setSearch} placeholder="Search item, serial number, receipt, issue or project"
+                 shown={store.length + receipts.length + issues.length} total={d.store.length + d.receipts.length + d.issues.length} noun="entries" />
       <section className="panel" aria-labelledby="st-h">
         <div className="panel-head"><h2 id="st-h">In the store</h2><span className="aside">{inr(total)} at average cost</span></div>
         <div className="panel-body table-wrap">
-          {d.store.length === 0 ? <p className="empty">The store is empty. Goods received at the store appear here.</p> : (
+          {search && store.length === 0 ? <p className="empty">Nothing in the store matches.</p> : d.store.length === 0 ? <p className="empty">The store is empty. Goods received at the store appear here.</p> : (
             <table className="data">
               <thead><tr><th>Item</th><th className="r">Quantity</th><th className="r">Average rate</th><th className="r">Value</th><th>Bought for</th></tr></thead>
-              <tbody>{d.store.map((x) => (
+              <tbody>{store.map((x) => (
                 <tr key={x.item_code}><td>{x.name}<span className="sub">{x.category_label}</span></td><td className="r num nowrap">{x.qty} {x.unit}</td>
                   <td className="r num">{inr2(x.rate)}</td><td className="r num">{inr(x.value)}</td><td>{x.bought_for}</td></tr>
               ))}</tbody>
@@ -370,13 +377,13 @@ export function ProcurementStock() {
       </section>
       <section className="panel" aria-labelledby="gr-h">
         <div className="panel-head"><h2 id="gr-h">Goods received</h2><span className="aside">Recorded from an approved order</span></div>
-        <div className="panel-body">{d.receipts.length ? <ReceiptList rows={d.receipts} showOrder /> : <p className="empty">No goods received yet.</p>}</div>
+        <div className="panel-body">{receipts.length ? <ReceiptList rows={receipts} showOrder /> : <p className="empty">{search ? "No receipts match." : "No goods received yet."}</p>}</div>
       </section>
       <section className="panel" aria-labelledby="is-h">
         <div className="panel-head"><h2 id="is-h">Issued to site</h2></div>
         <div className="panel-body">
-          {d.issues.length === 0 ? <p className="empty">Nothing issued from the store yet.</p> : (
-            <ul className="inbox">{d.issues.map((x) => (
+          {issues.length === 0 ? <p className="empty">{search ? "No issues match." : "Nothing issued from the store yet."}</p> : (
+            <ul className="inbox">{issues.map((x) => (
               <li key={x.id}><div><strong>{x.number}</strong> · {date(x.issued_on)} · to <Link to={`/app/procurement/projects/${x.project}`}>{x.project}</Link> · {inr(x.value)}
                 <div className="muted">{x.lines.map((l) => `${l.name}: ${l.qty} ${l.unit}${l.serials?.length ? ` (${l.serials.join(", ")})` : ""}`).join("; ")} · by {x.created_by}</div>
                 {x.note && <p className="inbox-reason">“{x.note}”</p>}</div></li>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog } from "../../components/Dialog";
+import { ListTools, matches, useListQuery } from "../../components/ListTools";
 import { DocFooter, DocHeader, DocumentPage, useLetterhead } from "../../components/Letterhead";
 import { RecordFiles } from "../../components/RecordFiles";
 import { api, session } from "../../lib/api";
@@ -33,7 +34,8 @@ export function ProcurementReceipts() {
   const [notice, setNotice] = useState<string | null>(null);
   const set = (k: string, v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }); };
   if (!me) return <Loading />;
-  const rows = q.data?.receipts ?? [];
+  const search = params.get("q") ?? "";
+  const rows = (q.data?.receipts ?? []).filter((g) => matches(search, g.number, g.vendor, g.order_number, g.challan_no, g.project, g.project_name, ...g.lines.map((l) => l.name)));
   const total = rows.reduce((t, g) => t + Number(g.value), 0);
   const unbilled = rows.reduce((t, g) => t + Number(g.unbilled_value), 0);
   const drill: Drill<RegRow> = {
@@ -57,6 +59,8 @@ export function ProcurementReceipts() {
           <span className="aside">{rows.length} · {inr(total)} received · {inr(unbilled)} not yet billed</span>
         </div>
         <div className="panel-body">
+          <ListTools q={search} setQ={(v) => set("q", v)} placeholder="Search receipt, vendor, order, challan or item"
+                     shown={rows.length} total={q.data?.receipts.length ?? 0} noun="receipts" />
           <div className="filter-row">
             <label className="inline-field">From <input type="date" value={f.date_from} onChange={(e) => set("date_from", e.target.value)} /></label>
             <label className="inline-field">To <input type="date" value={f.date_to} onChange={(e) => set("date_to", e.target.value)} /></label>
@@ -101,8 +105,10 @@ export function ProcurementReceipts() {
 }
 
 function SerialLookup() {
-  const [term, setTerm] = useState("");
-  const [query, setQuery] = useState("");
+  const [params] = useSearchParams();
+  const fromLink = params.get("serial") ?? "";
+  const [term, setTerm] = useState(fromLink);
+  const [query, setQuery] = useState(fromLink);
   const q = useQuery({ queryKey: ["supply", "serial", query], queryFn: () => api<Serial[]>(`/api/supply/serials?q=${encodeURIComponent(query)}`), enabled: query.length >= 3 });
   return (
     <section className="panel" aria-labelledby="sn-h">
@@ -241,13 +247,16 @@ export function ProcurementLedger() {
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const q = useQuery({ queryKey: ["supply", "summary", qs], queryFn: () => api<{ rows: SummaryRow[]; locations: string[] }>(`/api/supply/stock-summary${qs ? `?${qs}` : ""}`) });
   const [card, setCard] = useState<{ item: string; location: string } | null>(null);
-  const rows = q.data?.rows ?? [];
+  const [search, setSearch] = useListQuery();
+  const rows = (q.data?.rows ?? []).filter((r) => matches(search, r.item_code, r.name, r.location_label));
   const sum = (k: keyof SummaryRow) => rows.reduce((t, r) => t + Number(r[k]), 0);
   return (
     <ProcurementShell title="Procurement" summary="Stock in and out for a period, by item and location, at landed cost. Open an item for its stock card.">
       <section className="panel" aria-labelledby="ls-h">
         <div className="panel-head"><h2 id="ls-h">Stock movement summary</h2><span className="aside">Closing value {inr(sum("closing_value"))}</span></div>
         <div className="panel-body">
+          <ListTools q={search} setQ={setSearch} placeholder="Search item code, name or location"
+                     shown={rows.length} total={q.data?.rows.length ?? 0} noun="lines" />
           <div className="filter-row">
             <label className="inline-field">From <input type="date" value={f.date_from} onChange={(e) => setF({ ...f, date_from: e.target.value })} /></label>
             <label className="inline-field">To <input type="date" value={f.date_to} onChange={(e) => setF({ ...f, date_to: e.target.value })} /></label>
@@ -256,7 +265,7 @@ export function ProcurementLedger() {
               {(q.data?.locations ?? []).map((l) => <option key={l} value={l}>{l === "STORE" ? "Store" : `${l} site`}</option>)}
             </select>
           </div>
-          {q.isLoading ? <Loading /> : rows.length === 0 ? <p className="empty">No stock movements in this period.</p> : (
+          {q.isLoading ? <Loading /> : rows.length === 0 ? <p className="empty">{search ? "No items match the search." : "No stock movements in this period."}</p> : (
             <div className="table-wrap">
               <table className="data">
                 <thead><tr><th>Item</th><th>Location</th><th className="r">Opening</th><th className="r">In</th><th className="r">Out</th><th className="r">Closing</th><th className="r">Closing value</th></tr></thead>

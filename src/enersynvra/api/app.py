@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .. import __version__
 from ..platform.config import production_problems, settings
-from . import approvals, commercial, crm, engineering, execution, finance, records, routes, settings as settings_api, supply
+from . import approvals, commercial, crm, engineering, execution, finance, records, routes, search, settings as settings_api, supply
 
 _problems = production_problems(settings)
 if _problems:  # refuse to start a public copy with development secrets
@@ -30,6 +30,7 @@ app.include_router(commercial.router)
 app.include_router(approvals.router)
 app.include_router(execution.router)
 app.include_router(supply.router)
+app.include_router(search.router)
 
 
 @app.get("/api/health", tags=["platform"])

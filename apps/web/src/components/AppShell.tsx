@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Wordmark } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
 import { FeedbackButton } from "./Feedback";
+import { GlobalSearch } from "./GlobalSearch";
 import { ModuleKey, User, session } from "../lib/api";
 import { allows, useMe } from "../lib/access";
 import ChangePassword from "../pages/ChangePassword";
@@ -54,6 +55,7 @@ export default function AppShell() {
           <strong>{user.tenant}</strong>
           <span>{user.company_line}</span>
         </div>
+        <div className="sidebar-search"><GlobalSearch /></div>
         <nav className="nav" aria-label="Modules">
           <NavLink to="/app" end><span className="no" aria-hidden="true">⌂</span><span>Home</span></NavLink>
           {inbox.data && (inbox.data.duties.length > 0 || inbox.data.count > 0) && (

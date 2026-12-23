@@ -1,3 +1,5 @@
+import { FilterSelect, ListTools, NoMatches, matches, useListQuery } from "../components/ListTools";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { SeverityIcon } from "../components/Brand";
@@ -10,8 +12,17 @@ import { LoadError, Loading } from "./Dashboard";
 
 export function Projects() {
   const { data, isLoading, error } = useQuery({ queryKey: ["projects"], queryFn: () => api<Project[]>("/api/projects") });
+  const [search, setSearch] = useListQuery();
+  const [stage, setStage] = useState("");
+  const [kind, setKind] = useState("");
+  const [only, setOnly] = useState("");
   if (isLoading) return <Loading />;
   if (error || !data) return <LoadError message={(error as Error)?.message ?? ""} />;
+  const stages = [...new Set(data.map((p) => p.stage))];
+  const rows = data.filter((p) => (!stage || p.stage === stage) && (!kind || (p.kind ?? "solar") === kind)
+    && (only !== "risk" || p.at_risk) && (only !== "blocked" || (p.plan?.blocked ?? 0) > 0)
+    && (only !== "late" || (p.plan?.late ?? 0) > 0) && (only !== "noplan" || !p.plan)
+    && matches(search, p.code, p.name, p.customer, p.city));
   return (
     <div className="page">
       <div className="page-head">
@@ -20,8 +31,17 @@ export function Projects() {
           <p>Estimate at completion is cost incurred, plus open commitments, plus the estimate for work not yet committed.</p>
         </div>
       </div>
+      <ListTools q={search} setQ={setSearch} placeholder="Search project code, name, customer or city"
+                 shown={rows.length} total={data.length} noun="projects" filtered={!!(stage || kind || only)}
+                 onClear={() => { setStage(""); setKind(""); setOnly(""); }}>
+        <FilterSelect label="Stages" value={stage} onChange={setStage} options={stages.map((x) => [x, stageLabel[x] ?? x])} />
+        <FilterSelect label="Kinds" all="Solar and water" value={kind} onChange={setKind} options={[["solar", "Solar"], ["water", "Water treatment"], ["panels", "Control panels"]]} />
+        <FilterSelect label="Projects" all="All projects" value={only} onChange={setOnly}
+                      options={[["risk", "Margin at risk"], ["blocked", "Plan has blocked tasks"], ["late", "Plan has late tasks"], ["noplan", "No plan yet"]]} />
+      </ListTools>
       <section className="panel">
         <div className="table-wrap">
+          {rows.length === 0 ? <NoMatches onClear={() => { setSearch(""); setStage(""); setKind(""); setOnly(""); }} /> :
           <table className="data">
             <thead>
               <tr>
@@ -30,7 +50,7 @@ export function Projects() {
               </tr>
             </thead>
             <tbody>
-              {data.map((p) => (
+              {rows.map((p) => (
                 <tr key={p.code}>
                   <td><Link to={`/app/projects/${p.code}`}><strong>{p.code}</strong> {p.name}</Link><span className="sub">{p.customer} · {p.city} · {oppCapacity(p)}</span></td>
                   <td><span className="pill">{stageLabel[p.stage]}</span></td>
@@ -54,7 +74,7 @@ export function Projects() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table>}
         </div>
       </section>
       <ConsentsDue />

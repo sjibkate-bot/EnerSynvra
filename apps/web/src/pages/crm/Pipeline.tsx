@@ -2,10 +2,11 @@ import { DragEvent, FormEvent, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "../../components/Dialog";
+import { FilterSelect, ListTools, matches, useListQuery } from "../../components/ListTools";
 import { ViewSwitch, useView } from "../../components/ViewSwitch";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
-import { Opp, oppCapacity, useMeta } from "../../lib/crm";
+import { KIND_OPTIONS, Opp, oppCapacity, useMeta } from "../../lib/crm";
 import { inrCompact } from "../../lib/format";
 import { LoadError, Loading } from "../Dashboard";
 import { CrmHeader } from "./CrmTabs";
@@ -20,6 +21,8 @@ export default function Pipeline() {
   const opps = useQuery({ queryKey: ["opps"], queryFn: () => api<Opp[]>("/api/crm/opportunities") });
   const [owner, setOwner] = useState("");
   const [tier, setTier] = useState("");
+  const [kind, setKind] = useState("");
+  const [q, setQ] = useListQuery();
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pendingClose, setPendingClose] = useState<Move | null>(null);
@@ -61,8 +64,9 @@ export default function Pipeline() {
   }
 
   const filtered = useMemo(
-    () => (opps.data ?? []).filter((o) => (!owner || o.owner === owner) && (!tier || o.size_tier === tier)),
-    [opps.data, owner, tier],
+    () => (opps.data ?? []).filter((o) => (!owner || o.owner === owner) && (!tier || o.size_tier === tier)
+      && (!kind || o.kind === kind) && matches(q, o.customer, o.title, o.owner)),
+    [opps.data, owner, tier, kind, q],
   );
 
   if (opps.isLoading || meta.isLoading) return <Loading />;
@@ -87,6 +91,11 @@ export default function Pipeline() {
     <div className="page page-wide">
       <CrmHeader title="Customer acquisition"
                  summary={`${openOpps.length} open opportunities worth ${inrCompact(total)}, ${inrCompact(weighted)} weighted by stage probability.`} />
+
+      <ListTools q={q} setQ={setQ} placeholder="Search customer or opportunity" filtered={!!kind}
+                 onClear={() => setKind("")}>
+        <FilterSelect label="Kinds" all="Solar, water and panels" value={kind} onChange={setKind} options={KIND_OPTIONS} />
+      </ListTools>
 
       <div className="toolbar">
         <label className="inline-field">Owner

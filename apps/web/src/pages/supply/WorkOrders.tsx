@@ -1,3 +1,4 @@
+import { FilterSelect, ListTools, NoMatches, matches, useListQuery } from "../../components/ListTools";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,13 +65,24 @@ function WOTable({ rows, showProject = true }: { rows: WORow[]; showProject?: bo
 
 export function ProcurementWorkOrders() {
   const q = useWorkOrders();
+  const [search, setSearch] = useListQuery();
+  const [status, setStatus] = useState("");
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
+  const statuses = [...new Map(q.data.map((w) => [w.status, w.status_label])).entries()];
+  const rows = q.data.filter((w) => (!status || w.status === status) && matches(search, w.number, w.title, w.vendor, w.project));
+  const clear = () => { setSearch(""); setStatus(""); };
   return (
     <ProcurementShell title="Procurement" summary="Services and subcontracted work on projects: ordered at unit rates, measured and certified at site, billed with retention held until handover. Raise one from the project's page.">
       <section className="panel" aria-labelledby="wo-h">
         <div className="panel-head"><h2 id="wo-h">Work orders</h2><span className="aside">{q.data.length}</span></div>
-        <div className="panel-body"><WOTable rows={q.data} /></div>
+        <div className="panel-body">
+          <ListTools q={search} setQ={setSearch} placeholder="Search work order, subcontractor, project or work"
+                     shown={rows.length} total={q.data.length} noun="work orders" filtered={!!status} onClear={clear}>
+            <FilterSelect label="Statuses" value={status} onChange={setStatus} options={statuses} />
+          </ListTools>
+          {rows.length === 0 && q.data.length > 0 ? <NoMatches onClear={clear} /> : <WOTable rows={rows} />}
+        </div>
       </section>
     </ProcurementShell>
   );

@@ -1,3 +1,4 @@
+import { matches, useListQuery } from "../../components/ListTools";
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "../../components/Dialog";
@@ -21,14 +22,13 @@ export function ProcurementItems() {
   const q = useItemMaster(retired);
   const [industry, setIndustry] = useState("all");
   const [category, setCategory] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListQuery();
   const [modal, setModal] = useState<"new" | "category" | "import" | { edit: MasterItem } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const rows = useMemo(() => {
-    const t = search.trim().toLowerCase();
     return (q.data?.items ?? []).filter((i) => (industry === "all" || i.industry === industry) && (!category || i.category === category)
-      && (!t || `${i.code} ${i.name} ${i.hsn} ${i.makes.join(" ")}`.toLowerCase().includes(t)));
+      && matches(search, i.code, i.name, i.hsn, ...i.makes));
   }, [q.data, industry, category, search]);
   if (q.isLoading || !me) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;

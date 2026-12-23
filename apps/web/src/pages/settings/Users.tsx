@@ -1,3 +1,4 @@
+import { FilterSelect, ListTools, NoMatches, matches, useListQuery } from "../../components/ListTools";
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,11 +15,14 @@ export default function Users() {
   const roles = useRoles();
   const [inviting, setInviting] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
+  const [search, setSearch] = useListQuery();
+  const [role, setRole] = useState("");
 
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
   const active = q.data.filter((u) => u.active);
-  const rows = showInactive ? q.data : active;
+  const rows = (showInactive ? q.data : active).filter((u) => (!role || u.role === role) && matches(search, u.full_name, u.email, u.role_label));
+  const roleOptions = [...new Map(q.data.map((u) => [u.role as string, u.role_label])).entries()];
   const inactive = q.data.length - active.length;
   const moduleLabel = Object.fromEntries((roles.data?.modules ?? []).map((m) => [m.key, m.label]));
   const levelLabel = Object.fromEntries((roles.data?.levels ?? []).map((l) => [l.key, l.label]));
@@ -27,8 +31,13 @@ export default function Users() {
     <div className="page">
       <SettingsHeader title="Settings" summary={`${active.length} active users. Each person has one role; you can change single modules for a person when needed.`}
                       action={<button className="btn btn-primary" onClick={() => setInviting(true)}>Add user</button>} />
+      <ListTools q={search} setQ={setSearch} placeholder="Search name, email or role" shown={rows.length} total={showInactive ? q.data.length : active.length}
+                 noun="users" filtered={!!role} onClear={() => setRole("")}>
+        <FilterSelect label="Roles" value={role} onChange={setRole} options={roleOptions} />
+      </ListTools>
       <section className="panel">
         <div className="table-wrap">
+          {rows.length === 0 ? <NoMatches onClear={() => { setSearch(""); setRole(""); }} /> :
           <table className="data">
             <thead><tr><th>Name</th><th>Role</th><th>Access</th><th>Last sign-in</th><th>Status</th></tr></thead>
             <tbody>
@@ -51,7 +60,7 @@ export default function Users() {
                 );
               })}
             </tbody>
-          </table>
+          </table>}
         </div>
         {inactive > 0 && (
           <div className="panel-foot">

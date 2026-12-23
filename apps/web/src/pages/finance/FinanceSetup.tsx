@@ -1,5 +1,6 @@
 // Billing milestones per project, and Finance setup for the finance manager: chart of accounts, account
 // mapping (maker-checker), GST and TDS, and the lock date.
+import { ListTools, matches } from "../../components/ListTools";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,15 +27,21 @@ export function FinanceBilling() {
   const plan = useMilestones(project);
   const canEdit = useCan("finance", "edit");
   const [editing, setEditing] = useState(false);
+  const [find, setFind] = useState("");
   if (setup.isLoading) return <Loading />;
   if (setup.error || !setup.data) return <LoadError message={(setup.error as Error)?.message ?? ""} />;
   const p = setup.data.projects.find((x) => x.code === project);
+  const chips = setup.data.projects.filter((x) => x.code === project || matches(find, x.code, x.name, x.customer));
   return (
     <FinanceShell title="Finance" summary="What each project is billed on. Each milestone is invoiced once, so nothing is billed twice or missed.">
       {(open) => (
         <>
+          {setup.data!.projects.length > 6 && (
+            <ListTools q={find} setQ={setFind} placeholder="Find a project by code, name or customer"
+                       shown={chips.length} total={setup.data!.projects.length} noun="projects" />
+          )}
           <div className="chips" role="tablist" aria-label="Project">
-            {setup.data!.projects.map((x) => (
+            {chips.map((x) => (
               <button key={x.code} role="tab" aria-selected={x.code === project} className={`chip${x.code === project ? " on" : ""}`}
                       onClick={() => { setProject(x.code); setEditing(false); }}>{x.code} · {x.customer}</button>
             ))}

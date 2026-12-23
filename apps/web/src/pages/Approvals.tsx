@@ -1,3 +1,4 @@
+import { FilterSelect, ListTools, matches, useListQuery } from "../components/ListTools";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,15 +13,26 @@ export default function Approvals() {
   const q = useInbox();
   const [deciding, setDeciding] = useState<{ change: PendingChange; approve: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useListQuery();
+  const [type, setType] = useState("");
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
-  const { duties, quotes, changes } = q.data;
-  const plans = q.data.plans ?? [];
-  const orders = q.data.orders ?? [];
-  const requests = q.data.requests ?? [];
-  const heldBills = q.data.held_bills ?? [];
-  const changeOrders = q.data.change_orders ?? [];
-  const workOrders = q.data.work_orders ?? [];
+  const { duties } = q.data;
+  // Search every text field of an item (number, customer, project, vendor, title, who sent it).
+  const text = (x: object) => Object.values(x).flatMap((v) => typeof v === "string" ? [v]
+    : Array.isArray(v) ? v.map((l) => (l && typeof l === "object" && "name" in l ? String(l.name) : "")) : []);
+  const pick = <T extends object,>(key: string, arr: T[] | undefined) => (!type || type === key ? (arr ?? []).filter((x) => matches(search, ...text(x))) : []);
+  const quotes = pick("quotes", q.data.quotes);
+  const changes = pick("rules", q.data.changes);
+  const plans = pick("plans", q.data.plans);
+  const orders = pick("orders", q.data.orders);
+  const requests = pick("requests", q.data.requests);
+  const heldBills = pick("bills", q.data.held_bills);
+  const changeOrders = pick("change_orders", q.data.change_orders);
+  const workOrders = pick("work_orders", q.data.work_orders);
+  const all = q.data.quotes.length + q.data.changes.length + (q.data.plans?.length ?? 0) + (q.data.orders?.length ?? 0) + (q.data.requests?.length ?? 0)
+    + (q.data.held_bills?.length ?? 0) + (q.data.change_orders?.length ?? 0) + (q.data.work_orders?.length ?? 0);
+  const shownCount = quotes.length + changes.length + plans.length + orders.length + requests.length + heldBills.length + changeOrders.length + workOrders.length;
   const roleLine = duties.length
     ? `You approve as ${duties.map((d) => d.label + (d.acting_as === "delegate" ? " (standing in)" : "")).join(" and ")}.`
     : "You do not hold an approval duty. An administrator assigns them in Settings.";
@@ -30,10 +42,18 @@ export default function Approvals() {
       <div className="page-head"><div><h1>Approvals</h1><p>{roleLine} Steps run in order: Purchase head, then Finance head, then CEO.</p></div></div>
       {notice && <div className="notice" role="status"><CheckIcon />{notice}<button className="link-btn" onClick={() => setNotice(null)}>Dismiss</button></div>}
 
-      <section className="panel" aria-labelledby="ap-q">
+      {all > 3 && (
+        <ListTools q={search} setQ={setSearch} placeholder="Search number, customer, project, vendor or who sent it"
+                   shown={shownCount} total={all} noun="items" filtered={!!type} onClear={() => setType("")}>
+          <FilterSelect label="Types" all="Everything waiting" value={type} onChange={setType} options={[
+            ["quotes", "Quotations"], ["change_orders", "Change orders"], ["work_orders", "Work orders"], ["orders", "Purchase orders"],
+            ["bills", "Held supplier bills"], ["requests", "Purchase requests"], ["plans", "Project plans"], ["rules", "Business rule changes"]]} />
+        </ListTools>
+      )}
+      {(!type || type === "quotes") && <section className="panel" aria-labelledby="ap-q">
         <div className="panel-head"><h2 id="ap-q">Quotations waiting for you</h2><span className="aside">{quotes.length}</span></div>
         <div className="panel-body">
-          {quotes.length === 0 ? <p className="empty">Nothing is waiting for you.</p> : (
+          {quotes.length === 0 ? <p className="empty">{search ? "No quotations match." : "Nothing is waiting for you."}</p> : (
             <ul className="inbox">
               {quotes.map((x) => (
                 <li key={x.id}>
@@ -54,7 +74,7 @@ export default function Approvals() {
             </ul>
           )}
         </div>
-      </section>
+      </section>}
 
       {changeOrders.length > 0 && (
         <section className="panel" aria-labelledby="ap-co">

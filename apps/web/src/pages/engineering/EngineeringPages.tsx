@@ -1,3 +1,4 @@
+import { FilterSelect, ListTools, NoMatches, matches, useListQuery } from "../../components/ListTools";
 import { FormEvent, useMemo, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -38,20 +39,24 @@ export function SurveyList() {
   const q = useQuery({ queryKey: ["eng", "surveys"], queryFn: () => api<Survey[]>("/api/engineering/surveys") });
   const [filter, setFilter] = useState<SurveyStatus | "all">("all");
   const [scheduling, setScheduling] = useState(false);
+  const [search, setSearch] = useListQuery();
   const navigate = useNavigate();
+  const found = useMemo(() => (q.data ?? []).filter((s) => matches(search, s.number, s.customer, s.city, s.surveyor, s.opportunity)), [q.data, search]);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: q.data?.length ?? 0 };
-    q.data?.forEach((s) => { c[s.status] = (c[s.status] ?? 0) + 1; });
+    const c: Record<string, number> = { all: found.length };
+    found.forEach((s) => { c[s.status] = (c[s.status] ?? 0) + 1; });
     return c;
-  }, [q.data]);
+  }, [found]);
 
-  const rows = (q.data ?? []).filter((s) => filter === "all" || s.status === filter);
+  const rows = found.filter((s) => filter === "all" || s.status === filter);
   return (
     <div className="page">
       <EngHeader title="Survey & engineering" summary="Site surveys checked by a second person, then a design and bill of materials for the proposal."
                  onSchedule={() => setScheduling(true)} />
       {q.isLoading ? <Loading /> : q.error ? <LoadError message={(q.error as Error).message} /> : (
         <>
+          <ListTools q={search} setQ={setSearch} placeholder="Search survey number, customer, city or surveyor"
+                     shown={found.length} total={q.data?.length ?? 0} noun="surveys" />
           <div className="chips" role="tablist" aria-label="Survey status">
             {FILTERS.map((f) => (
               <button key={f.key} role="tab" aria-selected={filter === f.key} className={`chip${filter === f.key ? " on" : ""}`} onClick={() => setFilter(f.key)}>
@@ -61,7 +66,7 @@ export function SurveyList() {
           </div>
           <section className="panel">
             <div className="panel-body table-wrap">
-              {rows.length === 0 ? <p className="empty">No surveys here. Schedule one from an open opportunity.</p> : (
+              {rows.length === 0 ? (search ? <NoMatches onClear={() => setSearch("")} /> : <p className="empty">No surveys here. Schedule one from an open opportunity.</p>) : (
                 <table className="data">
                   <thead><tr><th>Survey</th><th>Customer</th><th>Date</th><th>Surveyor</th><th>Progress</th><th>Status</th></tr></thead>
                   <tbody>
@@ -155,18 +160,33 @@ export function ScheduleDialog({ onClose, onDone, opportunityId }: { onClose: ()
 export function DesignList() {
   const q = useQuery({ queryKey: ["eng", "designs"], queryFn: () => api<DesignSummary[]>("/api/engineering/designs") });
   const navigate = useNavigate();
+  const [search, setSearch] = useListQuery();
+  const [status, setStatus] = useState("");
+  const [kind, setKind] = useState("");
+  const rows = (q.data ?? []).filter((d) => (!status || d.status === status) && (!kind || d.kind === kind)
+    && matches(search, d.number, d.customer, d.opportunity, d.process_label, d.template,
+      d.kind === "solar" ? "solar" : d.kind === "water" ? "water treatment" : "control panels"));
+  const statuses = [...new Map((q.data ?? []).map((d) => [d.status, d.status_label])).entries()];
+  const clear = () => { setSearch(""); setStatus(""); setKind(""); };
   return (
     <div className="page">
       <EngHeader title="Survey & engineering" summary="The latest revision of each design. Approved designs set the opportunity's capacity." />
       {q.isLoading ? <Loading /> : q.error ? <LoadError message={(q.error as Error).message} /> : (
+        <>
+        <ListTools q={search} setQ={setSearch} placeholder="Search design number, customer or opportunity"
+                   shown={rows.length} total={q.data!.length} noun="designs" filtered={!!(status || kind)} onClear={clear}>
+          <FilterSelect label="Statuses" value={status} onChange={setStatus} options={statuses} />
+          <FilterSelect label="Kinds" all="Solar, water and panels" value={kind} onChange={setKind}
+                        options={[["solar", "Solar"], ["water", "Water treatment"], ["panels", "Control panels"]]} />
+        </ListTools>
         <section className="panel">
           <div className="panel-body table-wrap">
-            {q.data!.length === 0 ? <p className="empty">No designs yet. For solar, approve a site survey and start the design from it; for water treatment
+            {q.data!.length > 0 && rows.length === 0 ? <NoMatches onClear={clear} /> : q.data!.length === 0 ? <p className="empty">No designs yet. For solar, approve a site survey and start the design from it; for water treatment
               and control panels, start it from the opportunity.</p> : (
               <table className="data">
                 <thead><tr><th>Design</th><th>Customer</th><th className="r">Size</th><th>What</th><th className="r">Energy a year</th>{q.data!.some((d) => d.bom_total != null) && <th className="r">Material and installation</th>}<th>Status</th></tr></thead>
                 <tbody>
-                  {q.data!.map((d) => (
+                  {rows.map((d) => (
                     <tr key={d.id} className="clickable" onClick={() => navigate(`/app/engineering/designs/${d.id}`)}>
                       <td className="nowrap"><Link to={`/app/engineering/designs/${d.id}`} onClick={(e) => e.stopPropagation()}>{d.number}</Link><span className="sub">Revision {d.revision}</span></td>
                       <td>{d.customer}<span className="sub">{d.opportunity}</span></td>
@@ -185,6 +205,7 @@ export function DesignList() {
             )}
           </div>
         </section>
+        </>
       )}
     </div>
   );
@@ -192,23 +213,28 @@ export function DesignList() {
 
 export function ItemList() {
   const q = useItems();
+  const [search, setSearch] = useListQuery();
   const seesCost = !!q.data?.some((i) => i.unit_cost != null);
+  const shown = useMemo(() => (q.data ?? []).filter((i) => matches(search, i.code, i.name, i.make, CATEGORY_LABEL[i.category] ?? i.category)), [q.data, search]);
   const groups = useMemo(() => {
     const g: { cat: string; items: NonNullable<typeof q.data> }[] = [];
-    q.data?.forEach((i) => {
+    shown.forEach((i) => {
       const last = g[g.length - 1];
       if (last && last.cat === i.category) last.items.push(i);
       else g.push({ cat: i.category, items: [i] });
     });
     return g;
-  }, [q.data]);
+  }, [shown]);
   return (
     <div className="page">
       <EngHeader title="Survey & engineering" summary={seesCost ? "Standard items and costs used to build each bill of materials. Costs are before GST." : "Standard items used to build each bill of materials. Costs are hidden for your role."} />
       {q.isLoading ? <Loading /> : q.error ? <LoadError message={(q.error as Error).message} /> : (
+        <>
+        <ListTools q={search} setQ={setSearch} placeholder="Search item code, name, make or category"
+                   shown={shown.length} total={q.data?.length ?? 0} noun="items" />
         <section className="panel">
           <div className="panel-body table-wrap">
-            <table className="data">
+            {shown.length === 0 ? <NoMatches onClear={() => setSearch("")} /> : <table className="data">
               <thead><tr><th>Code</th><th>Item</th><th>Rating</th><th>Unit</th>{seesCost && <th className="r">Standard cost</th>}</tr></thead>
               {groups.map((g) => (
                 <tbody key={g.cat}>
@@ -224,9 +250,10 @@ export function ItemList() {
                   ))}
                 </tbody>
               ))}
-            </table>
+            </table>}
           </div>
         </section>
+        </>
       )}
     </div>
   );

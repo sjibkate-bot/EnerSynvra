@@ -1,3 +1,4 @@
+import { FilterSelect, ListTools, matches, useListQuery } from "../../components/ListTools";
 import { Fragment, ReactNode, useState } from "react";
 import { Link, NavLink, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -174,25 +175,35 @@ function DocList({ docs, side, open, canEdit, bucket, setBucket }: {
   docs: FinDoc[]; side: "customer" | "supplier"; open: (m: Modal) => void; canEdit: boolean;
   bucket: string | null; setBucket: (b: string | null) => void;
 }) {
-  const [filter, setFilter] = useState("open");
+  const [search, setSearch] = useListQuery();
+  // A link from the global search carries ?q=<number>; show every status so a paid document is found too.
+  const [filter, setFilter] = useState(search ? "all" : "open");
+  const [project, setProject] = useState("");
   const f = FILTERS.find((x) => x.key === filter)!;
-  const rows = docs.filter((d) => f.test(d) && (!bucket || (Number(d.outstanding) > 0 && bucketOf(d) === bucket)));
+  const found = docs.filter((d) => (!project || (project === "-" ? !d.project : d.project === project))
+    && matches(search, d.counterparty, d.number, d.description, d.project));
+  const rows = found.filter((d) => f.test(d) && (!bucket || (Number(d.outstanding) > 0 && bucketOf(d) === bucket)));
+  const projects = [...new Set(docs.map((d) => d.project).filter((x): x is string => !!x))].sort();
   const label = side === "customer" ? { who: "Customer", pay: "Record payment", paid: "Received" } : { who: "Supplier", pay: "Pay", paid: "Paid" };
   return (
     <>
+      <ListTools q={search} setQ={setSearch} placeholder={`Search ${side === "customer" ? "customer" : "supplier"}, document number or project`}
+                 shown={found.length} total={docs.length} noun={side === "customer" ? "invoices" : "bills"} filtered={!!project} onClear={() => setProject("")}>
+        <FilterSelect label="Projects" value={project} onChange={setProject} options={[...projects.map((x) => [x, x] as [string, string]), ["-", "Not for a project"]]} />
+      </ListTools>
       <div className="toolbar-row">
         <div className="chips" role="tablist" aria-label="Show">
           {FILTERS.map((x) => (
             <button key={x.key} role="tab" aria-selected={filter === x.key && !bucket} className={`chip${filter === x.key && !bucket ? " on" : ""}`}
                     onClick={() => { setFilter(x.key); setBucket(null); }}>
-              {x.key === "open" && side === "supplier" ? "To pay" : x.label} <span className="chip-count">{docs.filter(x.test).length}</span>
+              {x.key === "open" && side === "supplier" ? "To pay" : x.label} <span className="chip-count">{found.filter(x.test).length}</span>
             </button>
           ))}
         </div>
         {bucket && <button className="link-btn" onClick={() => setBucket(null)}>Clear the ageing filter</button>}
       </div>
       <section className="panel">
-        {rows.length === 0 ? <div className="empty">Nothing here.</div> : (
+        {rows.length === 0 ? <div className="empty">{found.length < docs.length ? "Nothing matches the search or filters." : "Nothing here."}</div> : (
           <div className="table-wrap">
             <table className="data">
               <thead><tr><th>{label.who} and document</th><th>Project</th><th>Dated</th><th>Due</th><th className="r">Total</th><th className="r">{label.paid}</th><th className="r">Outstanding</th><th>Status</th>{canEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>

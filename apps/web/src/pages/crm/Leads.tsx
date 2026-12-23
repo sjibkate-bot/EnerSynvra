@@ -5,6 +5,7 @@ import { CheckIcon } from "../../components/Brand";
 import { ContactDialog } from "../../components/ContactDialog";
 import { ViewSwitch, useView } from "../../components/ViewSwitch";
 import { Dialog } from "../../components/Dialog";
+import { FilterSelect, ListTools, matches, useListQuery } from "../../components/ListTools";
 import { ApiError, api } from "../../lib/api";
 import { useCan } from "../../lib/access";
 import { Duplicate, KIND_OPTIONS, Lead, leadSize, statusLabel, useMeta } from "../../lib/crm";
@@ -33,16 +34,27 @@ export default function Leads() {
   const [view, setView] = useView("leads", "board");
 
   const leads = useQuery({ queryKey: ["leads"], queryFn: () => api<Lead[]>("/api/crm/leads") });
+  const [q, setQ] = useListQuery();
+  const [kind, setKind] = useState("");
+  const [source, setSource] = useState("");
+  const [owner, setOwner] = useState("");
 
+  // Search and filters apply to the board and the list alike; the status chips only to the list.
+  const found = useMemo(() => (leads.data ?? []).filter((l) =>
+    (!kind || l.kind === kind) && (!source || l.source === source) && (!owner || l.owner === owner)
+    && matches(q, l.company_name, l.contact_name, l.phone, l.email, l.city, l.gstin, l.industry)), [leads.data, q, kind, source, owner]);
   const rows = useMemo(() => {
     const st = FILTERS.find((x) => x.key === filter)!.statuses;
-    return (leads.data ?? []).filter((l) => st.includes(l.status));
-  }, [leads.data, filter]);
+    return found.filter((l) => st.includes(l.status));
+  }, [found, filter]);
 
   if (leads.isLoading) return <Loading />;
   if (leads.error || !leads.data) return <LoadError message={(leads.error as Error)?.message ?? ""} />;
 
-  const counts = Object.fromEntries(FILTERS.map((x) => [x.key, leads.data.filter((l) => x.statuses.includes(l.status)).length]));
+  const counts = Object.fromEntries(FILTERS.map((x) => [x.key, found.filter((l) => x.statuses.includes(l.status)).length]));
+  const sources = [...new Set(leads.data.map((l) => l.source).filter(Boolean))].sort();
+  const owners = [...new Set(leads.data.map((l) => l.owner).filter(Boolean))].sort();
+  const clear = () => { setQ(""); setKind(""); setSource(""); setOwner(""); };
   const openLeads = leads.data.filter((l) => ["new", "contacted"].includes(l.status));
   const openKwp = openLeads.filter((l) => l.kind === "solar").reduce((s, l) => s + Number(l.estimated_kwp ?? 0), 0);
   const openOther = openLeads.filter((l) => l.kind !== "solar").length;
@@ -53,6 +65,13 @@ export default function Leads() {
                  summary={`${counts.open} open leads waiting to be qualified: about ${kwp(openKwp)} of solar${openOther ? `, and ${openOther} for water treatment or control panels` : ""}.`} />
 
       {notice && <div className="notice" role="status"><CheckIcon />{notice}<button className="link-btn" onClick={() => setNotice(null)}>Dismiss</button></div>}
+
+      <ListTools q={q} setQ={setQ} placeholder="Search company, contact, phone, email or city"
+                 shown={found.length} total={leads.data.length} noun="leads" filtered={!!(kind || source || owner)} onClear={clear}>
+        <FilterSelect label="Kinds" all="Solar, water and panels" value={kind} onChange={setKind} options={KIND_OPTIONS} />
+        <FilterSelect label="Sources" value={source} onChange={setSource} options={sources.map((x) => [x, x.charAt(0).toUpperCase() + x.slice(1).replace(/_/g, " ")])} />
+        <FilterSelect label="Owners" all="Everyone" value={owner} onChange={setOwner} options={owners.map((x) => [x, x])} />
+      </ListTools>
 
       <div className="toolbar-row">
         {view === "list" ? (
@@ -68,14 +87,14 @@ export default function Leads() {
       </div>
 
       {view === "board" && (
-        <LeadBoard leads={leads.data} canEdit={canEdit}
+        <LeadBoard leads={found} canEdit={canEdit}
                    onContact={setContacting} onQualify={setQualifying} onDisqualify={setDisqualifying}
                    onShowAll={(f) => { setFilter(f); setView("list"); }} />
       )}
 
       {view === "list" && <section className="panel">
         {rows.length === 0 ? (
-          <div className="empty">No leads here. Capture a lead to start the pipeline.</div>
+          <div className="empty">{found.length < leads.data.length ? <>No leads match the search or filters. <button className="link-btn" onClick={clear}>Clear them</button></> : "No leads here. Capture a lead to start the pipeline."}</div>
         ) : (
           <div className="table-wrap">
             <table className="data">

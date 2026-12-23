@@ -1,3 +1,4 @@
+import { ListTools, NoMatches, matches, useListQuery } from "../../components/ListTools";
 import { Kind, capacityText } from "../../lib/engineering";
 import { FormEvent, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -19,12 +20,14 @@ export function QuoteList() {
   const [filter, setFilter] = useState<QuoteStatus | "all">("all");
   const [starting, setStarting] = useState(false);
   const navigate = useNavigate();
+  const [search, setSearch] = useListQuery();
+  const found = useMemo(() => (q.data ?? []).filter((x) => matches(search, x.number, x.customer, x.opportunity, x.city)), [q.data, search]);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: q.data?.length ?? 0 };
-    q.data?.forEach((x) => { c[x.status] = (c[x.status] ?? 0) + 1; });
+    const c: Record<string, number> = { all: found.length };
+    found.forEach((x) => { c[x.status] = (c[x.status] ?? 0) + 1; });
     return c;
-  }, [q.data]);
-  const rows = (q.data ?? []).filter((x) => filter === "all" || x.status === filter);
+  }, [found]);
+  const rows = found.filter((x) => filter === "all" || x.status === filter);
   const inbox = useInbox();
   const mine = inbox.data?.quotes.length ?? 0;
 
@@ -45,6 +48,8 @@ export function QuoteList() {
       )}
       {q.isLoading ? <Loading /> : q.error ? <LoadError message={(q.error as Error).message} /> : (
         <>
+          <ListTools q={search} setQ={setSearch} placeholder="Search quotation number, customer or city"
+                     shown={found.length} total={q.data?.length ?? 0} noun="quotations" />
           <div className="chips" role="tablist" aria-label="Quotation status">
             {FILTERS.map((f) => (
               <button key={f.key} role="tab" aria-selected={filter === f.key} className={`chip${filter === f.key ? " on" : ""}`} onClick={() => setFilter(f.key)}>
@@ -54,7 +59,7 @@ export function QuoteList() {
           </div>
           <section className="panel">
             <div className="panel-body table-wrap">
-              {rows.length === 0 ? <p className="empty">No quotations here. Start one from an approved design.</p> : (
+              {rows.length === 0 ? (search ? <NoMatches onClear={() => setSearch("")} /> : <p className="empty">No quotations here. Start one from an approved design.</p>) : (
                 <table className="data">
                   <thead><tr><th>Quotation</th><th>Customer</th><th className="r">System</th><th className="r">Price before GST</th>{setup.data?.visibility !== "prices" && <th className="r">Margin</th>}<th>Valid until</th><th>Status</th></tr></thead>
                   <tbody>

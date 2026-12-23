@@ -1,3 +1,4 @@
+import { FilterSelect, ListTools, NoMatches, matches } from "../../components/ListTools";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
@@ -203,15 +204,31 @@ function DraftBar({ plan, canEdit, onApprove }: { plan: Plan; canEdit: boolean; 
 }
 
 function TaskList({ plan, onOpen }: { plan: Plan; onOpen: (t: PlanTask) => void }) {
-  const phases = [...new Set(plan.tasks.map((t) => t.phase))];
+  const [q, setQ] = useState("");
+  const [phase, setPhase] = useState("");
+  const [show, setShow] = useState("");
+  const allPhases = [...new Set(plan.tasks.map((t) => t.phase))];
+  const tasks = plan.tasks.filter((t) => (!phase || t.phase === phase)
+    && (!show || (show === "late" ? t.late : show === "open" ? t.status !== "done" : show === "billing" ? !!t.milestone_name : t.status === show))
+    && matches(q, t.name, t.owner_role, t.milestone_name, t.note, t.delay_label));
+  const phases = allPhases.filter((ph) => tasks.some((t) => t.phase === ph));
+  const clear = () => { setQ(""); setPhase(""); setShow(""); };
   return (
+    <>
+    <ListTools q={q} setQ={setQ} placeholder="Search task, owner or note" shown={tasks.length} total={plan.tasks.length} noun="tasks"
+               filtered={!!(phase || show)} onClear={() => { setPhase(""); setShow(""); }}>
+      <FilterSelect label="Phases" value={phase} onChange={setPhase} options={allPhases.map((x) => [x, x])} />
+      <FilterSelect label="Tasks" all="All tasks" value={show} onChange={setShow}
+                    options={[["open", "Not done"], ["late", "Late"], ["blocked", "Blocked"], ["in_progress", "In progress"], ["done", "Done"], ["billing", "Billing milestones"]]} />
+    </ListTools>
+    {tasks.length === 0 ? <NoMatches onClear={clear} /> :
     <div className="table-wrap">
       <table className="data plan-list">
         <thead><tr><th>Task</th><th>Owner</th><th>Start</th><th>Finish</th><th className="r">Days</th><th>Status</th><th className="r">Done</th></tr></thead>
         {phases.map((ph) => (
           <tbody key={ph}>
             <tr className="group-row"><th colSpan={7} scope="rowgroup">{ph}</th></tr>
-            {plan.tasks.filter((t) => t.phase === ph).map((t) => (
+            {tasks.filter((t) => t.phase === ph).map((t) => (
               <tr key={t.id}>
                 <td>
                   <button className="link-like row-link" onClick={() => onOpen(t)}>{t.duration === 0 ? "◆ " : ""}{t.name}</button>
@@ -231,7 +248,8 @@ function TaskList({ plan, onOpen }: { plan: Plan; onOpen: (t: PlanTask) => void 
           </tbody>
         ))}
       </table>
-    </div>
+    </div>}
+    </>
   );
 }
 

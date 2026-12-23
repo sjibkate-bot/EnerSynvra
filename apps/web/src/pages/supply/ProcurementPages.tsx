@@ -14,6 +14,7 @@ import {
 import { LoadError, Loading } from "../Dashboard";
 import { ExtraLines, ForWhat, GLine, GeneralOrderDialog, NewPurchase, extraBody, forText } from "./General";
 import { ProjectWorkOrders } from "./WorkOrders";
+import { FilterSelect, ListTools, NoMatches, matches, useListQuery } from "../../components/ListTools";
 
 const TABS = [
   { to: "/app/procurement", label: "Purchase orders" },
@@ -91,13 +92,23 @@ export function ProcurementOrders() {
   const me = useMe().data;
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useListQuery();
+  const [vendor, setVendor] = useState("");
+  const [forWhat, setForWhat] = useState("");
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
   const { orders, requests, policy } = q.data;
   const waiting = orders.filter((o) => o.status === "pending_approval");
   const drafts = orders.filter((o) => o.status === "draft");
   const approved = orders.filter((o) => o.status === "approved");
-  const shown = filter === "open" ? orders.filter((o) => o.status === "draft" || o.status === "pending_approval") : orders;
+  const byStatus = filter === "open" ? orders.filter((o) => o.status === "draft" || o.status === "pending_approval") : orders;
+  const shown = byStatus.filter((o) => (!vendor || o.vendor === vendor)
+    && (!forWhat || (forWhat === "project" ? o.charge_to === "project" : forWhat.startsWith("p:") ? o.project === forWhat.slice(2) : o.charge_to === forWhat))
+    && matches(search, o.number, o.vendor, o.project, o.project_name, o.charge_label, o.summary));
+  const vendors = [...new Set(orders.map((o) => o.vendor))].sort();
+  const projects = [...new Map(orders.filter((o) => o.project).map((o) => [o.project!, o.project_name ?? ""])).entries()].sort();
+  const clear = () => { setSearch(""); setVendor(""); setForWhat(""); };
+  const narrowed = !!(search || vendor || forWhat);
   const sum = (rows: OrderRow[]) => rows.reduce((t, o) => t + Number(o.taxable), 0);
   return (
     <Shell title="Procurement" summary={`Project orders come from each project's materials list; office items and company assets are ordered directly. ${policy.describe}.`}
@@ -121,7 +132,17 @@ export function ProcurementOrders() {
             ))}
           </div>
         </div>
-        <div className="panel-body"><OrdersTable rows={shown} /></div>
+        <div className="panel-body">
+          <ListTools q={search} setQ={setSearch} placeholder="Search order number, vendor, project or item"
+                     shown={shown.length} total={byStatus.length} noun="orders" filtered={!!(vendor || forWhat)} onClear={clear}>
+            <FilterSelect label="Vendors" value={vendor} onChange={setVendor} options={vendors.map((v) => [v, v])} />
+            <FilterSelect label="For" all="Everything" value={forWhat} onChange={setForWhat}
+                          options={[["project", "All projects"], ...projects.map(([c, n]) => [`p:${c}`, `${c} ${n}`] as [string, string]), ["overhead", "Office and overheads"], ["asset", "Company assets"]]} />
+          </ListTools>
+          {narrowed && shown.length === 0 ? <NoMatches onClear={clear} /> : <OrdersTable rows={shown} />}
+          {narrowed && filter === "open" && shown.length < orders.filter((o) => matches(search, o.number, o.vendor, o.project, o.project_name, o.charge_label, o.summary)).length &&
+            <p className="muted list-hint">Only open orders are shown. <button className="link-btn" onClick={() => setFilter("all")}>Show all orders</button></p>}
+        </div>
       </section>
     </Shell>
   );
@@ -286,8 +307,13 @@ export function ProcurementRequests() {
   const [notice, setNotice] = useState<string | null>(null);
   const withdraw = useWithdraw(setNotice);
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useListQuery();
+  const [status, setStatus] = useState("");
   if (q.isLoading || !me) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
+  const reqs = q.data.requests.filter((r) => (!status || r.status === status)
+    && matches(search, r.number, r.project, r.project_name, r.charge_label, r.requested_by, r.reason, ...r.lines.map((l) => l.name)));
+  const clearReq = () => { setSearch(""); setStatus(""); };
   return (
     <Shell title="Procurement" summary={`Ask here for office items, a company asset, or material beyond a project's bill of materials. The ${q.data.vendor_approver} approves; Purchase then orders it.`}
            action={<button className="btn btn-primary" onClick={() => setAdding(true)}>New request</button>}>
@@ -296,8 +322,14 @@ export function ProcurementRequests() {
       <section className="panel" aria-labelledby="rq-h">
         <div className="panel-head"><h2 id="rq-h">Requests</h2></div>
         <div className="panel-body">
-          <RequestList rows={q.data.requests} canDecide={q.data.can_approve_vendors} me={me.email}
-                       onDecide={(req, approve) => setDeciding({ req, approve })} onWithdraw={(r) => withdraw.mutate(r)} />
+          <ListTools q={search} setQ={setSearch} placeholder="Search request number, project, item or who raised it"
+                     shown={reqs.length} total={q.data.requests.length} noun="requests" filtered={!!status} onClear={clearReq}>
+            <FilterSelect label="Statuses" value={status} onChange={setStatus}
+                          options={[["pending", "Waiting"], ["approved", "Approved"], ["rejected", "Returned"], ["withdrawn", "Withdrawn"]]} />
+          </ListTools>
+          {reqs.length === 0 && q.data.requests.length > 0 ? <NoMatches onClear={clearReq} /> :
+          <RequestList rows={reqs} canDecide={q.data.can_approve_vendors} me={me.email}
+                       onDecide={(req, approve) => setDeciding({ req, approve })} onWithdraw={(r) => withdraw.mutate(r)} />}
         </div>
       </section>
       {deciding && <RequestDecision {...deciding} onClose={() => setDeciding(null)} onDone={(m) => { setDeciding(null); setNotice(m); }} />}
@@ -391,6 +423,9 @@ export function ProcurementVendors() {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Vendor | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useListQuery();
+  const [state, setState] = useState("");
+  const [supplies, setSupplies] = useState("");
   const approve = useMutation({
     mutationFn: (v: Vendor) => api<Vendor>(`/api/supply/vendors/${v.id}/approve`, { method: "POST" }),
     onSuccess: (v) => { qc.invalidateQueries({ queryKey: ["supply"] }); setNotice(`${v.name} is approved. Purchase can now order from them.`); },
@@ -399,6 +434,12 @@ export function ProcurementVendors() {
   if (q.isLoading || !me) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
   const canEdit = allows(me, "supply", "edit");
+  const label = (c: string, l?: string | null) => l ?? CATEGORY_LABEL[c] ?? c;
+  const cats = [...new Map(q.data.vendors.flatMap((v) => v.supplies.map((x) => [x.category, label(x.category, x.label)] as [string, string]))).entries()];
+  const vendorRows = q.data.vendors.filter((v) => (!state || (state === "approved" ? v.approved : !v.approved))
+    && (!supplies || v.supplies.some((x) => x.category === supplies))
+    && matches(search, v.name, v.gstin, v.city, v.contact_name, v.phone, v.email, ...v.supplies.flatMap((x) => [label(x.category, x.label), ...x.makes])));
+  const clearV = () => { setSearch(""); setState(""); setSupplies(""); };
   return (
     <Shell title="Procurement" summary={`Orders go only to approved vendors, for the makes they are approved for. The ${q.data.approver} approves vendors.`}
            action={canEdit ? <button className="btn btn-primary" onClick={() => setEditing("new")}>Add vendor</button> : undefined}>
@@ -406,10 +447,16 @@ export function ProcurementVendors() {
       <section className="panel" aria-labelledby="vd-h">
         <div className="panel-head"><h2 id="vd-h">Vendors</h2><span className="aside">{q.data.vendors.filter((v) => v.approved).length} of {q.data.vendors.length} approved</span></div>
         <div className="panel-body table-wrap">
+          <ListTools q={search} setQ={setSearch} placeholder="Search vendor, GSTIN, city, contact or make"
+                     shown={vendorRows.length} total={q.data.vendors.length} noun="vendors" filtered={!!(state || supplies)} onClear={clearV}>
+            <FilterSelect label="Statuses" value={state} onChange={setState} options={[["approved", "Approved"], ["waiting", "Not approved yet"]]} />
+            <FilterSelect label="Supplies" all="Everything" value={supplies} onChange={setSupplies} options={cats} />
+          </ListTools>
+          {vendorRows.length === 0 ? <NoMatches onClear={clearV} /> :
           <table className="data">
             <thead><tr><th>Vendor</th><th>Supplies and approved makes</th><th>Status</th><th>Rating</th><th className="r">Approved orders</th><th className="row-actions"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
-              {q.data.vendors.map((v) => (
+              {vendorRows.map((v) => (
                 <tr key={v.id}>
                   <td><Link to={`/app/procurement/vendors/${v.id}`}><strong>{v.name}</strong></Link><span className="sub">{[v.contact_name, v.phone, v.city].filter(Boolean).join(" · ")}{v.msme_label ? ` · MSME ${v.msme_label.toLowerCase()}` : ""}</span></td>
                   <td>{v.supplies.length === 0 ? <span className="muted">Not set</span> : v.supplies.map((x) => (
@@ -427,7 +474,7 @@ export function ProcurementVendors() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table>}
         </div>
       </section>
       {editing && <VendorDialog vendor={editing === "new" ? null : editing} approver={q.data.approver} onClose={() => setEditing(null)}

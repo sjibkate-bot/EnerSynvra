@@ -1,3 +1,4 @@
+import { ListTools, matches, useListQuery } from "../../components/ListTools";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
@@ -18,22 +19,32 @@ const when = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", 
 export default function History() {
   const q = useQuery({ queryKey: ["settings", "audit"], queryFn: () => api<AuditEntry[]>("/api/settings/audit") });
   const [area, setArea] = useState<(typeof AREAS)[number]["key"]>("all");
+  const [search, setSearch] = useListQuery();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
-  const rows = q.data.filter((a) => area === "all" || a.area === area);
+  const day = (a: AuditEntry) => a.at.slice(0, 10);
+  const found = q.data.filter((a) => (!from || day(a) >= from) && (!to || day(a) <= to) && matches(search, a.actor_name, a.actor, a.subject, a.detail));
+  const rows = found.filter((a) => area === "all" || a.area === area);
 
   return (
     <div className="page">
       <SettingsHeader title="Settings" summary="Every change made in Settings: who made it and when. Entries cannot be edited or deleted." />
+      <ListTools q={search} setQ={setSearch} placeholder="Search who, what or the change" shown={found.length} total={q.data.length}
+                 noun="changes" filtered={!!(from || to)} onClear={() => { setFrom(""); setTo(""); }}>
+        <label className="inline-field">From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="inline-field">To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      </ListTools>
       <div className="chips" role="tablist" aria-label="Area">
         {AREAS.map((a) => (
           <button key={a.key} role="tab" aria-selected={area === a.key} className={`chip${area === a.key ? " on" : ""}`} onClick={() => setArea(a.key)}>
-            {a.label} <span className="chip-count">{a.key === "all" ? q.data.length : q.data.filter((x) => x.area === a.key).length}</span>
+            {a.label} <span className="chip-count">{a.key === "all" ? found.length : found.filter((x) => x.area === a.key).length}</span>
           </button>
         ))}
       </div>
       <section className="panel">
-        {rows.length === 0 ? <div className="empty">No changes recorded yet.</div> : (
+        {rows.length === 0 ? <div className="empty">{found.length < q.data.length ? "No changes match the search or dates." : "No changes recorded yet."}</div> : (
           <div className="table-wrap">
             <table className="data">
               <thead><tr><th>When</th><th>Changed by</th><th>What</th><th>Change</th></tr></thead>
