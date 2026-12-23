@@ -35,7 +35,8 @@ if [ -f .env ]; then
 else
   rand() { openssl rand -hex "$1"; }
   # A demo password people can type: 12 letters and digits, no look-alikes (0/O, 1/l/I).
-  demo="Ev-$(tr -dc 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom | head -c 12)"
+  # (openssl output is finite, so no part of this pipe is cut short, which strict mode would stop on)
+  demo="Ev-$(openssl rand -base64 48 | tr -dc 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789' | cut -c1-12)"
   umask 077
   cat > .env <<EOF
 DOMAIN=$DOMAIN
