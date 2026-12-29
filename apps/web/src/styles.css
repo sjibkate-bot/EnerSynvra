@@ -1654,3 +1654,9 @@ table.recon td:first-child { white-space: normal; min-width: 180px; }
 .ab-x { position: absolute; top: 2px; right: 4px; border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; color: var(--muted, #888); }
 .serial-card { margin-top: 10px; }
 .format-group { margin-bottom: 10px; }
+
+/* Delivery challans */
+.pp-parties-app { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 12px; }
+.pp-parties-app strong { display: block; }
+.dc-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 40px; font-size: 12px; }
+.dc-line { border-top: 1px solid #333; margin-bottom: 4px; height: 0; }

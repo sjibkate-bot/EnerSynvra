@@ -13,6 +13,7 @@ import {
 import { LoadError, Loading } from "../Dashboard";
 import { Notice, ProcurementShell, errorText } from "./ProcurementPages";
 import { IssueDialog } from "./Receiving";
+import { ChallanLink, SiteAddressPanel } from "./Challans";
 
 function useRefresh() {
   const qc = useQueryClient();
@@ -401,6 +402,7 @@ export function SiteStockPage() {
                         <button className="btn" onClick={() => setDialog("transfer")} disabled={!d.sheet.length}>Send to another site</button></div> : undefined}>
       <Notice text={notice} onClose={() => setNotice(null)} />
       <p><Link to={`/app/procurement/projects/${code}`}>Project buying</Link> · <Link to={`/app/procurement/sites/${code}/solar`}>Solar records: DCR, as-built, warranty</Link> · <Link to="/app/procurement/sites">All sites</Link></p>
+      <SiteAddressPanel code={code} team={team} />
       <section className="panel" aria-labelledby="rec-h">
         <div className="panel-head"><h2 id="rec-h">Site reconciliation</h2><span className="aside">{d.last_counted ? `Last counted ${date(d.last_counted)}` : "Not counted yet"}</span></div>
         <div className="panel-body">
@@ -423,6 +425,7 @@ export function SiteStockPage() {
             <li key={x.id}><div><strong>{x.number}</strong> · {date(x.moved_on)} · {x.kind === "return" ? "back to the store"
               : x.direction === "out" ? <>sent to <Link to={`/app/procurement/sites/${x.to_project}`}>{x.to_project}</Link></>
               : <>received from <Link to={`/app/procurement/sites/${x.from_project}`}>{x.from_project}</Link></>} · {inr(x.value)}
+              {x.direction === "out" && <>{" · "}<ChallanLink kind={x.kind} refId={x.id} existing={d.challan_of?.[x.id]} canMake={team} /></>}
               <div className="muted">{x.lines.map((l) => `${l.name}: ${l.qty} ${l.unit}${l.serials?.length ? ` (${l.serials.join(", ")})` : ""}`).join("; ")} · by {x.created_by}</div>
               <p className="inbox-reason">“{x.reason}”</p></div></li>
           ))}</ul></div>

@@ -15,6 +15,7 @@ import VendorDetail from "./pages/supply/VendorDetail";
 import { ProcurementBills, ProcurementStock } from "./pages/supply/Receiving";
 import { IssueRequestPage, IssueRequests, SiteStockPage, SitesPage, StockControlPage } from "./pages/supply/StockControl";
 import { ProjectSolarPage, SolarRecordsPage } from "./pages/supply/Solar";
+import { ChallanPage, ChallansPage, DeliveryChallanPrint } from "./pages/supply/Challans";
 import { ProcurementItems } from "./pages/supply/ItemMaster";
 import { FinanceStockChecks, GoodsReceiptPrint, ProcurementLedger, ProcurementReceipts, ReceiptPage } from "./pages/supply/Registers";
 import PurchaseOrderPrint from "./pages/supply/PurchaseOrderPrint";
@@ -73,6 +74,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/tax-invoice/:id" element={<TaxInvoice />} />
           <Route path="/proforma/:id" element={<ProformaPrint />} />
           <Route path="/purchase-order/:id" element={<PurchaseOrderPrint />} />
+          <Route path="/delivery-challan/:id" element={<DeliveryChallanPrint />} />
           <Route path="/change-order/:id" element={<ChangeOrderPrint />} />
           <Route path="/work-order/:id" element={<WorkOrderPrint />} />
           <Route path="/goods-receipt/:id" element={<GoodsReceiptPrint />} />
@@ -103,6 +105,8 @@ createRoot(document.getElementById("root")!).render(
             <Route path="procurement/issue-requests/:id" element={<IssueRequestPage />} />
             <Route path="procurement/sites" element={<RequireModule module="supply"><SitesPage /></RequireModule>} />
             <Route path="procurement/sites/:code" element={<SiteStockPage />} />
+            <Route path="procurement/challans" element={<RequireModule module="supply"><ChallansPage /></RequireModule>} />
+            <Route path="procurement/challans/:id" element={<ChallanPage />} />
             <Route path="procurement/solar" element={<RequireModule module="supply"><SolarRecordsPage /></RequireModule>} />
             <Route path="procurement/sites/:code/solar" element={<ProjectSolarPage />} />
             <Route path="procurement/stock-control" element={<RequireModule module="supply"><StockControlPage /></RequireModule>} />

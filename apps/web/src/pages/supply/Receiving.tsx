@@ -12,6 +12,7 @@ import {
 } from "../../lib/supply";
 import { LoadError, Loading } from "../Dashboard";
 import { Notice, ProcurementShell, errorText } from "./ProcurementPages";
+import { ChallanLink } from "./Challans";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const RECEIPT_PILL = { none: "pill", partial: "pill pill-warning", full: "pill pill-good", closed: "pill" } as const;
@@ -385,6 +386,7 @@ export function ProcurementStock() {
           {issues.length === 0 ? <p className="empty">{search ? "No issues match." : "Nothing issued from the store yet."}</p> : (
             <ul className="inbox">{issues.map((x) => (
               <li key={x.id}><div><strong>{x.number}</strong> · {date(x.issued_on)} · to <Link to={`/app/procurement/projects/${x.project}`}>{x.project}</Link> · {inr(x.value)}
+                {" · "}<ChallanLink kind="issue" refId={x.id} existing={d.challan_of?.[x.id]} canMake={allows(me, "supply", "edit")} />
                 <div className="muted">{x.lines.map((l) => `${l.name}: ${l.qty} ${l.unit}${l.serials?.length ? ` (${l.serials.join(", ")})` : ""}`).join("; ")} · by {x.created_by}</div>
                 {x.note && <p className="inbox-reason">“{x.note}”</p>}</div></li>
             ))}</ul>

@@ -364,7 +364,8 @@ def get_receipt(gid: UUID, _: Principal = Depends(VIEW), s: Session = Depends(te
 
 @router.get("/stock")
 def stock(_: Principal = Depends(VIEW), s: Session = Depends(tenant_db)) -> dict[str, Any]:
-    return {"store": stores.store_stock(s), "issues": stores.issues(s), "receipts": stores.receipts(s),
+    from ..supply import challans as _ch
+    return {"challan_of": _ch.by_ref(s), "store": stores.store_stock(s), "issues": stores.issues(s), "receipts": stores.receipts(s),
             "projects": [{"code": r.code, "name": r.name} for r in s.execute(text("SELECT code, name FROM projects WHERE stage <> 'handed_over' ORDER BY code"))]}
 
 
@@ -522,11 +523,12 @@ def sites(_: Principal = Depends(_can_see_project), s: Session = Depends(tenant_
 @router.get("/projects/{code}/site-stock")
 def site_stock(code: str, date_from: str | None = None, date_to: str | None = None, _: Principal = Depends(_can_see_project),
                s: Session = Depends(tenant_db)) -> dict[str, Any]:
-    from ..supply import stockctl
+    from ..supply import challans, stockctl
     def run() -> dict[str, Any]:
         rec = stockctl.reconciliation(s, code, date_from, date_to)
         return {**rec, "consumptions": stockctl.consumptions(s, code), "sheet": stockctl.count_sheet(s, code),
                 "moves": stockctl.site_moves(s, code), "serials": stockctl._serials_here(s, code),
+                "challan_of": challans.by_ref(s),
                 "requests": stockctl.requests(s, "", code)["requests"]}
     return _run(run)
 
@@ -894,3 +896,65 @@ def raise_claim(body: dict[str, Any], user: Principal = Depends(_site_or_store),
 def update_claim(cid: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
     from ..supply import solar
     return _run(lambda: solar.update_claim(s, cid, body, user.email))
+
+
+
+# ---- delivery challans and e-way bills -------------------------------------------------------------------------
+
+@router.get("/challans")
+def list_challans(project: str | None = None, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return {"challans": challans.challans(s, project), "settings": challans.settings(s)}
+
+
+@router.put("/challans/settings")
+def save_challan_settings(body: dict[str, Any], user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return _run(lambda: challans.save_settings(s, body, user.email))
+
+
+@router.get("/projects/{code}/site-address")
+def site_address(code: str, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return _run(lambda: challans.site(s, code))
+
+
+@router.put("/projects/{code}/site-address")
+def save_site_address(code: str, body: dict[str, Any], _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return _run(lambda: challans.set_site(s, code, body))
+
+
+@router.post("/challans", status_code=201)
+def make_challan(body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return _run(lambda: challans.create(s, body, user.email))
+
+
+@router.post("/challans/ewb-file")
+def ewb_file(body: dict[str, Any], _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> Response:
+    import json
+
+    from ..supply import challans
+    ids = [str(x) for x in body.get("ids") or []][:100]
+    data = _run(lambda: challans.ewb_file(s, ids))
+    return Response(json.dumps(data, indent=1), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="e-way bills.json"'})
+
+
+@router.get("/challans/{cid}")
+def challan(cid: UUID, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return _run(lambda: challans.detail(s, str(cid)))
+
+
+@router.put("/challans/{cid}")
+def update_challan(cid: UUID, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return _run(lambda: challans.update(s, str(cid), body, user.email))
+
+
+@router.post("/challans/{cid}/ewb")
+def record_ewb(cid: UUID, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import challans
+    return _run(lambda: challans.record_ewb(s, str(cid), body, user.email))

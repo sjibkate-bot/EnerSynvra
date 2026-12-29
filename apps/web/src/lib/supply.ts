@@ -157,7 +157,8 @@ export const RECEIPT_LABEL = { none: "Nothing received yet", partial: "Partly re
 export const useReceiving = (id: string, enabled = true) =>
   useQuery({ queryKey: ["supply", "receiving", id], queryFn: () => api<Receiving>(`/api/supply/orders/${id}/receiving`), enabled });
 export const useStock = () =>
-  useQuery({ queryKey: ["supply", "stock"], queryFn: () => api<{ store: StockLine[]; issues: Issue[]; receipts: Receipt[]; projects: { code: string; name: string }[] }>("/api/supply/stock") });
+  useQuery({ queryKey: ["supply", "stock"], queryFn: () => api<{ store: StockLine[]; issues: Issue[]; receipts: Receipt[]; projects: { code: string; name: string }[];
+    challan_of: Record<string, { id: string; number: string }> }>("/api/supply/stock") });
 export const useBills = () =>
   useQuery({ queryKey: ["supply", "bills"], queryFn: () => api<{ bills: BillMatch[]; releaser: string; can_release: boolean }>("/api/supply/bills") });
 export const useSite = (code: string) =>
@@ -228,10 +229,33 @@ export const useIssueRequest = (id: string) =>
   useQuery({ queryKey: ["supply", "issue-request", id], queryFn: () => api<IssueReqDetail>(`/api/supply/issue-requests/${id}`) });
 export const useSites = () => useQuery({ queryKey: ["supply", "sites"], queryFn: () => api<SiteSummary[]>("/api/supply/sites") });
 export const useSiteStock = (code: string, from: string, to: string) =>
-  useQuery({ queryKey: ["supply", "site-stock", code, from, to], queryFn: () => api<Recon & { consumptions: Consumption[]; sheet: SheetLine[]; requests: IssueReq[]; moves: SiteMove[] }>(
+  useQuery({ queryKey: ["supply", "site-stock", code, from, to], queryFn: () => api<Recon & { consumptions: Consumption[]; sheet: SheetLine[]; requests: IssueReq[]; moves: SiteMove[]; challan_of: Record<string, { id: string; number: string }> }>(
     `/api/supply/projects/${code}/site-stock?${new URLSearchParams({ ...(from && { date_from: from }), ...(to && { date_to: to }) })}`) });
 export const useStockControl = (from: string, to: string) =>
   useQuery({ queryKey: ["supply", "stock-control", from, to], queryFn: () => api<{ reorder: ReorderRow[]; valuation: Valuation; store: Recon; sites: SiteSummary[] }>(
     `/api/supply/stock-control?${new URLSearchParams({ ...(from && { date_from: from }), ...(to && { date_to: to }) })}`) });
 export const useCountSheet = (location: string, enabled: boolean) =>
   useQuery({ queryKey: ["supply", "count-sheet", location], queryFn: () => api<SheetLine[]>(`/api/supply/counts/sheet?location=${encodeURIComponent(location)}`), enabled });
+
+// ---- delivery challans and e-way bills ----
+export type ChallanParty = { name: string; gstin: string; address: string; place: string; pin: string; state: string; state_code: string; label: string; distance_km?: number | null };
+export type Challan = {
+  id: string; number: string; kind: "issue" | "return" | "transfer"; kind_label: string; ref_id: string; ref_number: string; project: string;
+  challan_date: string; reason: string; reason_label: string; from: ChallanParty; to: ChallanParty;
+  lines: { item_code: string | null; name: string; hsn: string; unit: string; uqc: string; qty: string; value: string; gst_rate: string; serials: string[] }[];
+  taxable_value: string; tax_value: string; consignment_value: string; inter_state: boolean; ewb_required: boolean; ewb_limit: string;
+  trans_mode: "road" | "rail" | "air" | "ship"; trans_mode_label: string; vehicle_no: string; odc: boolean; transporter_name: string; transporter_id: string;
+  trans_doc_no: string; trans_doc_date: string | null; distance_km: number | null; driver: string; ewb_no: string | null; ewb_generated_at: string | null;
+  ewb_valid_until: string | null; ewb_status: "not_needed" | "to_generate" | "generated" | "expired"; ewb_status_label: string; ready_for_portal: boolean;
+  missing: string[]; note: string; total_qty: string; created_by: string; created_at: string; warning?: string;
+};
+export type ChallanSettings = { address: string; place: string; pin: string; intra_state_limit: string; legal_name: string; gstin: string; state: string;
+  reasons: Record<string, string>; modes: Record<string, string> };
+export type SiteAddress = { project: string; name: string; customer: string; city: string; site_address: string; site_pin: string;
+  site_distance_km: number | null; site_state: string | null; states: string[] };
+export const EWB_PILL: Record<Challan["ewb_status"], string> = { not_needed: "pill", to_generate: "pill pill-warning", generated: "pill pill-good", expired: "pill pill-critical" };
+export const useChallans = (project = "") =>
+  useQuery({ queryKey: ["supply", "challans", project], queryFn: () => api<{ challans: Challan[]; settings: ChallanSettings }>(`/api/supply/challans${project ? `?project=${project}` : ""}`) });
+export const useChallan = (id: string) => useQuery({ queryKey: ["supply", "challan", id], queryFn: () => api<Challan>(`/api/supply/challans/${id}`) });
+export const useSiteAddress = (code: string) =>
+  useQuery({ queryKey: ["supply", "site-address", code], queryFn: () => api<SiteAddress>(`/api/supply/projects/${code}/site-address`) });
