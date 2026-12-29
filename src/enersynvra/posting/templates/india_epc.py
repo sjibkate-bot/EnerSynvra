@@ -181,6 +181,15 @@ def rules(mapping: dict[str, str] | None = None, version: int = 1) -> list[Posti
             RuleLine(DR, acc("wip"), "cost", "Panels to project"),
             RuleLine(CR, acc("inventory_panels"), "cost", "Panels issued"),
         ], selectors={"item_class": "SOLAR_PANEL"}, required_dimensions=frozenset({"project", "warehouse"})),
+        rule("INV-RETURN-GENERAL", "MATERIAL_RETURNED", [
+            RuleLine(DR, acc("inventory_other"), "cost", "Surplus back in the store"),
+            RuleLine(CR, acc("wip"), "cost", "Material off the project"),
+        ], required_dimensions=frozenset({"project", "warehouse"}),
+            description="Surplus material comes back from site to the store: the project's cost goes down by its value"),
+        rule("INV-RETURN-SOLAR-PANEL", "MATERIAL_RETURNED", [
+            RuleLine(DR, acc("inventory_panels"), "cost", "Panels back in the store"),
+            RuleLine(CR, acc("wip"), "cost", "Panels off the project"),
+        ], selectors={"item_class": "SOLAR_PANEL"}, required_dimensions=frozenset({"project", "warehouse"})),
         rule("INV-COUNT-SHORT", "STOCK_COUNT_SHORT", [
             RuleLine(DR, acc("overheads"), "value", "Stock short on physical count"),
             RuleLine(CR, acc("inventory_other"), "value", "Stock written down to the count"),

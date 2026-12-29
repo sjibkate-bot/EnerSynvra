@@ -1628,3 +1628,4 @@ select { max-width: 100%; }
 .inline-check { display: inline-flex; gap: 8px; align-items: center; margin: 4px 0 10px; font-size: 14px; }
 table.recon td, table.recon th { white-space: nowrap; }
 table.recon td:first-child { white-space: normal; min-width: 180px; }
+.serial-in { margin-top: 6px; width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); font: inherit; }

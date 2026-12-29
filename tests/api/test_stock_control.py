@@ -94,7 +94,7 @@ def test_consumption_and_site_count_reconcile(client):
                       json={"used_on": "2026-12-20", "lines": [{"item_code": "STR-RCC", "qty": str(have + 1)}]})
     assert too.status_code == 422
     r = client.post(f"{S}/projects/PRJ-002/consumption", headers=_h(client, "projects"),
-                    json={"used_on": "2026-12-20", "task": "Structure erection", "lines": [{"item_code": "STR-RCC", "qty": "3"}]})
+                    json={"task": "Structure erection", "lines": [{"item_code": "STR-RCC", "qty": "3"}]})
     assert r.status_code == 201, r.text
     assert r.json()["number"].startswith("CON-")
     row, _ = _site_row(client, "PRJ-002", "STR-RCC")
@@ -105,7 +105,7 @@ def test_consumption_and_site_count_reconcile(client):
                       json={"location": "PRJ-002", "lines": [{"item_code": "STR-RCC", "counted": str(book - 1)}]})
     assert bad.status_code == 422 and "say why" in bad.text
     r = client.post(f"{S}/counts", headers=_h(client, "projects"),
-                    json={"location": "PRJ-002", "counted_on": "2026-12-21",
+                    json={"location": "PRJ-002",
                           "lines": [{"item_code": "STR-RCC", "counted": str(book - 1), "reason": "One set damaged in handling"}]})
     assert r.status_code == 201, r.text
     assert r.json()["posted"] is False  # site material is already project cost: no journal

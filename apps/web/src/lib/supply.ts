@@ -203,9 +203,12 @@ export const ISSUE_REQ_PILL: Record<IssueReqStatus, string> = {
 export type CountLine = { item_code: string; name: string; category_label?: string; unit: string; book: string; counted: string; difference: string; rate: string; value_difference: string; reason?: string };
 export type StockCount = { id: string; number: string; location: string; location_label: string; counted_on: string; lines: CountLine[]; items: number; differences: number;
   value_difference: string; note: string; posted: boolean; created_by: string };
-export type SheetLine = { item_code: string; name: string; category_label: string; unit: string; book: string; rate: string };
+export type SheetLine = { item_code: string; name: string; category_label: string; unit: string; book: string; rate: string; serials: string[]; serial_tracked: boolean };
+export type SiteMove = { id: string; number: string; kind: "return" | "transfer"; from_project: string; to_project: string | null; direction: "in" | "out";
+  moved_on: string; lines: { item_code: string; name: string; unit: string; qty: string; value: string; serials: string[] }[]; value: string; reason: string; created_by: string };
 export type ReconRow = { item_code: string; name: string; category_label: string; unit: string; opening: string; received: string; issued_in: string; issued_out: string;
-  consumed: string; adjusted: string; closing: string; closing_value: string; consumed_value: string; adjusted_value: string;
+  consumed: string; adjusted: string; returned: string; transferred_in: string; transferred_out: string;
+  closing: string; closing_value: string; consumed_value: string; adjusted_value: string; returned_value: string;
   last_count: { number: string; on: string; counted: string; difference: string; value_difference: string } | null;
   planned?: string | null; used_vs_plan?: string | null };
 export type Recon = { location: string; location_label: string; from: string | null; to: string | null; rows: ReconRow[]; totals: Record<string, string>;
@@ -224,7 +227,7 @@ export const useIssueRequest = (id: string) =>
   useQuery({ queryKey: ["supply", "issue-request", id], queryFn: () => api<IssueReqDetail>(`/api/supply/issue-requests/${id}`) });
 export const useSites = () => useQuery({ queryKey: ["supply", "sites"], queryFn: () => api<SiteSummary[]>("/api/supply/sites") });
 export const useSiteStock = (code: string, from: string, to: string) =>
-  useQuery({ queryKey: ["supply", "site-stock", code, from, to], queryFn: () => api<Recon & { consumptions: Consumption[]; sheet: SheetLine[]; requests: IssueReq[] }>(
+  useQuery({ queryKey: ["supply", "site-stock", code, from, to], queryFn: () => api<Recon & { consumptions: Consumption[]; sheet: SheetLine[]; requests: IssueReq[]; moves: SiteMove[] }>(
     `/api/supply/projects/${code}/site-stock?${new URLSearchParams({ ...(from && { date_from: from }), ...(to && { date_to: to }) })}`) });
 export const useStockControl = (from: string, to: string) =>
   useQuery({ queryKey: ["supply", "stock-control", from, to], queryFn: () => api<{ reorder: ReorderRow[]; valuation: Valuation; store: Recon; sites: SiteSummary[] }>(

@@ -51,6 +51,12 @@ def _date(v: Any, what: str) -> dt.date:
     return d
 
 
+def lock_stock(s: Session) -> None:
+    """Whatever moves stock takes this lock first, until its transaction ends: two people issuing, using or counting
+    at the same moment are handled one after the other, so balances are read fresh and never go below zero."""
+    s.execute(text("SELECT pg_advisory_xact_lock(hashtext('stock:' || current_setting('app.tenant_id')))"))
+
+
 def _order(s: Session, oid: Any) -> Any:
     r = s.execute(text("SELECT o.*, v.name AS vendor_name FROM purchase_orders o JOIN vendors v ON v.id = o.vendor_id WHERE o.id = :i"),
                   {"i": oid}).first()
@@ -130,6 +136,7 @@ def _serials(raw: Any) -> list[str]:
 # ---- goods received ---------------------------------------------------------------------------------------
 
 def record_receipt(s: Session, poster: docs.Poster, oid: Any, body: dict[str, Any], email: str) -> dict[str, Any]:
+    lock_stock(s)
     o = _order(s, oid)
     if o.status == "closed":
         raise ProcError("This order is closed, so nothing more can be received against it. Order the rest on a new purchase order.", 409)
@@ -284,14 +291,22 @@ def receipts(s: Session, order_id: Any = None, project: str | None = None) -> li
 
 # ---- stock and issues ---------------------------------------------------------------------------------------
 
-def serial_places(s: Session, location: str | None = None) -> dict[str, dict[str, Any]]:
-    """Where each serial number is now: the last place it arrived, by goods receipt or by issue from the store."""
+def serial_places(s: Session, location: str | None = None, include_installed: bool = False) -> dict[str, dict[str, Any]]:
+    """Where each serial number is now, from its latest movement. When units move between places both movements are
+    made together, and the arrival counts. A unit used at site is installed there; one a count found missing is gone."""
     rows = s.execute(text(
-        "SELECT DISTINCT ON (sn) sn, m.location, m.item_code, m.name, m.kind, m.ref_number, m.ref_id, m.for_project "
-        "FROM stock_moves m, jsonb_array_elements_text(m.serials) sn WHERE m.qty > 0 "
-        "ORDER BY sn, m.created_at DESC, CASE m.kind WHEN 'issue_in' THEN 0 ELSE 1 END"))
-    out = {r.sn: {"location": r.location, "item_code": r.item_code, "name": r.name, "kind": r.kind, "ref_number": r.ref_number,
-                  "ref_id": str(r.ref_id), "for_project": r.for_project} for r in rows}
+        "SELECT DISTINCT ON (sn) sn, m.location, m.item_code, m.name, m.kind, m.qty, m.ref_number, m.ref_id, m.for_project "
+        "FROM stock_moves m, jsonb_array_elements_text(m.serials) sn "
+        "ORDER BY sn, m.created_at DESC, (m.qty > 0) DESC"))
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if r.qty < 0 and r.kind == "count_adjust":
+            continue  # found missing on a count
+        installed = r.qty < 0 and r.kind == "consumed"
+        if installed and not include_installed:
+            continue
+        out[r.sn] = {"location": r.location, "item_code": r.item_code, "name": r.name, "kind": r.kind, "ref_number": r.ref_number,
+                     "ref_id": str(r.ref_id), "for_project": r.for_project, "installed": installed}
     return {k: v for k, v in out.items() if location is None or v["location"] == location}
 
 
@@ -320,17 +335,20 @@ def at_site(s: Session, project: str) -> list[dict[str, Any]]:
     rows = s.execute(text(
         "SELECT item_code, name, category, unit, sum(qty) AS qty, sum(value) AS value, "
         "sum(qty) FILTER (WHERE kind = 'receipt') AS delivered, sum(qty) FILTER (WHERE kind = 'issue_in') AS issued, "
-        "sum(-qty) FILTER (WHERE kind = 'consumed') AS used, sum(qty) FILTER (WHERE kind = 'count_adjust') AS adjusted "
+        "sum(-qty) FILTER (WHERE kind = 'consumed') AS used, sum(qty) FILTER (WHERE kind = 'count_adjust') AS adjusted, "
+        "sum(-qty) FILTER (WHERE kind IN ('return_out', 'transfer_out')) AS sent_back, sum(qty) FILTER (WHERE kind = 'transfer_in') AS transferred_in "
         "FROM stock_moves WHERE location = :p GROUP BY item_code, name, category, unit ORDER BY category, name"), {"p": project})
     labels = cat_labels(s)
     sns = _serials_by_item(serial_places(s, project))
     return [{"item_code": r.item_code, "name": r.name, "category_label": labels.get(r.category, r.category), "unit": r.unit,
              "qty": _qty(r.qty), "value": _money(r.value), "delivered": _qty(Decimal(r.delivered or 0)), "issued": _qty(Decimal(r.issued or 0)),
              "used": _qty(Decimal(r.used or 0)), "adjusted": _qty(Decimal(r.adjusted or 0)),
+             "sent_back": _qty(Decimal(r.sent_back or 0)), "transferred_in": _qty(Decimal(r.transferred_in or 0)),
              "serials": sns.get(r.item_code, []) if r.item_code else []} for r in rows]
 
 
 def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> dict[str, Any]:
+    lock_stock(s)
     code = str(body.get("project") or "")
     p = s.execute(text("SELECT code, stage FROM projects WHERE code = :c"), {"c": code}).first()
     if not p:
@@ -340,11 +358,17 @@ def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> 
     on = _date(body.get("issued_on") or _today().isoformat(), "Date issued")
     stock = {x["item_code"]: x for x in store_stock(s)}
     lines = []
-    for i, raw in enumerate(body.get("lines") or [], 1):
+    from .stockctl import _line_dicts
+    seen: set[str] = set()
+    for i, raw in enumerate(_line_dicts(body.get("lines")), 1):
         st = stock.get(str(raw.get("item_code") or ""))
         if not st:
             raise ProcError(f"Line {i}: choose an item that is in the store.")
-        qty = _num(raw.get("qty"), f"{st['name']}: quantity")
+        if st["item_code"] in seen:
+            raise ProcError(f"{st['name']} is entered twice.")
+        seen.add(st["item_code"])
+        from .stockctl import _q
+        qty = _q(raw.get("qty"), f"{st['name']}: quantity")
         if qty > Decimal(st["qty"]):
             raise ProcError(f"{st['name']}: only {st['qty']} {st['unit']} is in the store.")
         rate = Decimal(st["rate"])
@@ -771,7 +795,7 @@ def serial_lookup(s: Session, q: str) -> list[dict[str, Any]]:
         "v.name AS vendor FROM stock_moves m, jsonb_array_elements_text(m.serials) sn, goods_receipts g, purchase_orders o, vendors v "
         "WHERE m.kind = 'receipt' AND g.id = m.ref_id AND o.id = g.order_id AND v.id = g.vendor_id AND sn LIKE :q ORDER BY sn LIMIT 50"),
         {"q": f"%{q}%"})
-    places = serial_places(s)
+    places = serial_places(s, include_installed=True)
     out = []
     for r in rows:
         now = places.get(r.sn, {"location": r.location, "kind": "receipt", "ref_number": r.ref_number, "ref_id": str(r.ref_id)})
@@ -779,18 +803,21 @@ def serial_lookup(s: Session, q: str) -> list[dict[str, Any]]:
                     "order": r.order_number, "order_id": str(r.order_id), "vendor": r.vendor, "project": r.project_code,
                     "location": "store" if now["location"] == STORE else "site",
                     "now_at": "store" if now["location"] == STORE else now["location"],
-                    "issue": now["ref_number"] if now["kind"] == "issue_in" else None})
+                    "issue": now["ref_number"] if now["kind"] == "issue_in" else None,
+                    "installed": bool(now.get("installed")), "installed_by": now["ref_number"] if now.get("installed") else None})
     return out
 
 
 _MOVE_SQL = (
-    "SELECT m.*, coalesce(g.received_on, i.issued_on, c.used_on, k.counted_on, m.created_at::date) AS on_date FROM stock_moves m "
+    "SELECT m.*, coalesce(g.received_on, i.issued_on, c.used_on, k.counted_on, sm.moved_on, m.created_at::date) AS on_date FROM stock_moves m "
     "LEFT JOIN goods_receipts g ON m.ref_type = 'goods_receipt' AND g.id = m.ref_id "
     "LEFT JOIN material_issues i ON m.ref_type = 'issue' AND i.id = m.ref_id "
     "LEFT JOIN site_consumptions c ON m.ref_type = 'consumption' AND c.id = m.ref_id "
-    "LEFT JOIN stock_counts k ON m.ref_type = 'count' AND k.id = m.ref_id ")
+    "LEFT JOIN stock_counts k ON m.ref_type = 'count' AND k.id = m.ref_id "
+    "LEFT JOIN site_moves sm ON m.ref_type = 'site_move' AND sm.id = m.ref_id ")
 KIND_LABELS = {"receipt": "Received", "issue_out": "Issued to site", "issue_in": "Issued from store", "consumed": "Used at site",
-               "count_adjust": "Count difference"}
+               "count_adjust": "Count difference", "return_out": "Returned to store", "return_in": "Returned from site",
+               "transfer_out": "Sent to another site", "transfer_in": "Received from another site"}
 
 
 def stock_card(s: Session, item_code: str, location: str, frm: str | None, to: str | None) -> dict[str, Any]:

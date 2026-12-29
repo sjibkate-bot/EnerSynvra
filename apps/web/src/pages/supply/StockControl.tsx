@@ -7,7 +7,7 @@ import { api } from "../../lib/api";
 import { allows, useMe } from "../../lib/access";
 import { ago, date, inr, inr2 } from "../../lib/format";
 import {
-  ISSUE_REQ_PILL, IssueReq, Recon, SheetLine, StockCount, useCountSheet, useIssueRequest, useIssueRequests, useItems, useSiteStock, useSites,
+  ISSUE_REQ_PILL, IssueReq, Recon, SheetLine, StockCount, useCountSheet, useIssueRequest, useIssueRequests, useItemMaster, useItems, useSiteStock, useSites,
   useStock, useStockControl,
 } from "../../lib/supply";
 import { LoadError, Loading } from "../Dashboard";
@@ -205,18 +205,20 @@ export function IssueRequestPage() {
 
 function ReconTable({ rec, site }: { rec: Recon; site: boolean }) {
   if (rec.rows.length === 0) return <p className="empty">Nothing has moved here in this period.</p>;
+  const out = (x: Recon["rows"][number]) => String(Number(x.returned) + Number(x.transferred_out));
   return (
     <table className="data recon">
       <thead><tr><th>Item</th><th className="r">Opening</th><th className="r">{site ? "Delivered" : "Received"}</th>
-        <th className="r">{site ? "Issued from store" : "Issued in"}</th>{!site && <th className="r">Issued to site</th>}
-        {site && <th className="r">Used</th>}<th className="r">Count difference</th><th className="r">Closing</th><th className="r">Value</th>
+        {site ? <><th className="r">Issued from store</th><th className="r">From other sites</th><th className="r">Used</th><th className="r">Returned or sent on</th></>
+          : <><th className="r">Returned from site</th><th className="r">Issued to site</th></>}
+        <th className="r">Count difference</th><th className="r">Closing</th><th className="r">Value</th>
         {site && <th className="r">Planned</th>}<th>Last counted</th></tr></thead>
       <tbody>{rec.rows.map((x) => (
         <tr key={x.item_code}>
           <td>{x.name}<span className="sub">{x.category_label}</span></td>
-          <td className="r num">{n(x.opening)}</td><td className="r num">{n(x.received)}</td><td className="r num">{n(x.issued_in)}</td>
-          {!site && <td className="r num">{n(x.issued_out)}</td>}
-          {site && <td className="r num">{n(x.consumed)}</td>}
+          <td className="r num">{n(x.opening)}</td><td className="r num">{n(x.received)}</td>
+          {site ? <><td className="r num">{n(x.issued_in)}</td><td className="r num">{n(x.transferred_in)}</td><td className="r num">{n(x.consumed)}</td><td className="r num">{n(out(x))}</td></>
+            : <><td className="r num">{n(x.returned)}</td><td className="r num">{n(x.issued_out)}</td></>}
           <td className={`r num${Number(x.adjusted) < 0 ? " bad-text" : ""}`}>{signed(x.adjusted)}</td>
           <td className="r num nowrap"><strong>{x.closing}</strong> {x.unit}</td><td className="r num">{inr(x.closing_value)}</td>
           {site && <td className="r num">{x.planned ?? "–"}{x.used_vs_plan && Number(x.used_vs_plan) > 0 && <span className="sub bad-text">{x.used_vs_plan} over plan</span>}</td>}
@@ -224,6 +226,20 @@ function ReconTable({ rec, site }: { rec: Recon; site: boolean }) {
         </tr>
       ))}</tbody>
     </table>
+  );
+}
+
+/** Tick which units, for serial-numbered items (panels, inverters, VFDs, PLCs). */
+function SerialPick({ serials, picked, setPicked, legend }: { serials: string[]; picked: string[]; setPicked: (v: string[]) => void; legend: string }) {
+  if (serials.length === 0) return null;
+  return (
+    <fieldset className="serial-pick">
+      <legend className="sub">{legend}</legend>
+      {serials.map((sn) => (
+        <label key={sn}><input type="checkbox" checked={picked.includes(sn)}
+                               onChange={() => setPicked(picked.includes(sn) ? picked.filter((x) => x !== sn) : [...picked, sn])} /> {sn}</label>
+      ))}
+    </fieldset>
   );
 }
 
@@ -252,6 +268,12 @@ function CountList({ rows }: { rows: StockCount[] }) {
 function CountDialog({ location, label, onClose, onDone }: { location: string; label: string; onClose: () => void; onDone: (m: string) => void }) {
   const refresh = useRefresh();
   const sheet = useCountSheet(location, true);
+  const master = useItemMaster(false);
+  const goods = (master.data?.items ?? []).filter((i) => i.item_type !== "service");
+  const [extra, setExtra] = useState<SheetLine[]>([]);
+  const [adding, setAdding] = useState("");
+  const [missing, setMissing] = useState<Record<string, string[]>>({});
+  const [found, setFound] = useState<Record<string, string>>({});
   const [counted, setCounted] = useState<Record<string, string>>({});
   const [reason, setReason] = useState<Record<string, string>>({});
   const [showBook, setShowBook] = useState(false);
@@ -262,24 +284,29 @@ function CountDialog({ location, label, onClose, onDone }: { location: string; l
   const m = useMutation({
     mutationFn: () => api<{ number: string; value_difference: string; posted: boolean }>("/api/supply/counts", { method: "POST", body: JSON.stringify({
       location, counted_on: on || null, note,
-      lines: Object.entries(counted).filter(([, v]) => v !== "").map(([item_code, v]) => ({ item_code, counted: v, reason: reason[item_code] ?? "" })) }) }),
+      lines: Object.entries(counted).filter(([, v]) => v !== "").map(([item_code, v]) => ({ item_code, counted: v, reason: reason[item_code] ?? "",
+        missing: missing[item_code] ?? [], found: (found[item_code] ?? "").split(/[\s,;]+/).filter(Boolean) })) }) }),
     onSuccess: (r) => { refresh(); onDone(`${r.number} recorded.${Number(r.value_difference) ? ` Difference ${inr(r.value_difference)}${r.posted ? ", posted to the books" : ""}.` : " Everything counted matched."}`); },
     onError: (e) => setError(errorText(e)),
   });
   return (
     <Dialog title={`Count stock: ${label}`} onClose={onClose} wide>
-      {sheet.isLoading ? <Loading /> : !sheet.data?.length ? <p className="empty">Nothing is held here to count.</p> : (
+      {sheet.isLoading ? <Loading /> : (
         <form onSubmit={(e) => { e.preventDefault(); setError(null); m.mutate(); }} noValidate>
           <p className="muted">Enter what you find. Leave an item blank if you did not count it. A difference needs a reason{location === "STORE" ? "; store differences are posted to the books at average cost" : ""}.</p>
           <label className="inline-check"><input type="checkbox" checked={showBook} onChange={(e) => setShowBook(e.target.checked)} /> Show what the books say</label>
           <div className="table-wrap">
             <table className="data order-lines">
               <thead><tr><th>Item</th>{showBook && <th className="r">Books</th>}<th className="r">Counted</th><th className="r">Difference</th><th>Reason</th></tr></thead>
-              <tbody>{sheet.data.map((x) => {
+              <tbody>{[...(sheet.data ?? []), ...extra].map((x) => {
                 const d = diff(x);
                 return (
                   <tr key={x.item_code}>
-                    <td>{x.name}<span className="sub">{x.category_label} · {x.unit}</span></td>
+                    <td>{x.name}<span className="sub">{x.category_label} · {x.unit}{Number(x.book) === 0 ? " · not in the books here" : ""}</span>
+                      {x.serial_tracked && d < 0 && <SerialPick serials={x.serials} picked={missing[x.item_code] ?? []} legend={`Tick the ${-d} missing`}
+                                                                 setPicked={(v) => setMissing({ ...missing, [x.item_code]: v })} />}
+                      {x.serial_tracked && d > 0 && <input className="serial-in" aria-label={`Serial numbers found for ${x.name}`} value={found[x.item_code] ?? ""}
+                                                           placeholder={`Serial numbers of the ${d} found`} onChange={(e) => setFound({ ...found, [x.item_code]: e.target.value })} />}</td>
                     {showBook && <td className="r num">{x.book}</td>}
                     <td className="r"><input className="num-in" aria-label={`Counted ${x.name}`} inputMode="decimal" value={counted[x.item_code] ?? ""}
                                              onChange={(e) => setCounted({ ...counted, [x.item_code]: e.target.value })} /></td>
@@ -290,6 +317,21 @@ function CountDialog({ location, label, onClose, onDone }: { location: string; l
                 );
               })}</tbody>
             </table>
+          </div>
+          {sheet.data?.length === 0 && extra.length === 0 && <p className="empty">The books show nothing here. Add anything you find.</p>}
+          <div className="form-row">
+            <label className="field grow"><span className="field-label">Found something not on the sheet?</span>
+              <select value={adding} onChange={(e) => setAdding(e.target.value)}>
+                <option value="">Choose the item…</option>
+                {goods.filter((i) => ![...(sheet.data ?? []), ...extra].some((x) => x.item_code === i.code))
+                  .map((i) => <option key={i.code} value={i.code}>{i.name} ({i.unit})</option>)}
+              </select></label>
+            <button type="button" className="btn" disabled={!adding} onClick={() => {
+              const it = goods.find((i) => i.code === adding);
+              if (it) setExtra([...extra, { item_code: it.code, name: it.name, category_label: it.category_label, unit: it.unit, book: "0", rate: it.unit_cost,
+                                            serials: [], serial_tracked: it.serial_tracked }]);
+              setAdding("");
+            }}>Add to the count</button>
           </div>
           <div className="form-row">
             <label className="field"><span className="field-label">Counted on</span><input type="date" value={on} onChange={(e) => setOn(e.target.value)} /></label>
@@ -341,7 +383,8 @@ export function SiteStockPage() {
   const q = useSiteStock(code, from, to);
   const me = useMe().data;
   const nav = useNavigate();
-  const [dialog, setDialog] = useState<"use" | "count" | "ask" | null>(null);
+  const [dialog, setDialog] = useState<"use" | "count" | "ask" | "return" | "transfer" | null>(null);
+  const projects = useIssueRequests().data?.projects ?? [];
   const [notice, setNotice] = useState<string | null>(null);
   if (q.isLoading || !me) return <Loading />;
   if (q.error || !q.data) return <LoadError message={(q.error as Error)?.message ?? ""} />;
@@ -352,8 +395,10 @@ export function SiteStockPage() {
     <ProcurementShell title={`${code} site`} summary="Delivered and issued to site, used, counted. Material at site is already project cost, so differences here change quantities, not the books."
                       action={team ? <div className="head-actions">
                         <button className="btn btn-primary" onClick={() => setDialog("use")} disabled={!d.sheet.length}>Record use</button>
-                        <button className="btn" onClick={() => setDialog("count")} disabled={!d.sheet.length}>Count</button>
-                        <button className="btn" onClick={() => setDialog("ask")}>Ask the store</button></div> : undefined}>
+                        <button className="btn" onClick={() => setDialog("count")}>Count</button>
+                        <button className="btn" onClick={() => setDialog("ask")}>Ask the store</button>
+                        <button className="btn" onClick={() => setDialog("return")} disabled={!d.sheet.length}>Return to store</button>
+                        <button className="btn" onClick={() => setDialog("transfer")} disabled={!d.sheet.length}>Send to another site</button></div> : undefined}>
       <Notice text={notice} onClose={() => setNotice(null)} />
       <p><Link to={`/app/procurement/projects/${code}`}>Project buying</Link> · <Link to="/app/procurement/sites">All sites</Link></p>
       <section className="panel" aria-labelledby="rec-h">
@@ -372,6 +417,16 @@ export function SiteStockPage() {
               {c.note && <p className="inbox-reason">“{c.note}”</p>}</div></li>
           ))}</ul>)}</div>
       </section>
+      {d.moves.length > 0 && (
+        <section className="panel"><div className="panel-head"><h2>Returned and transferred</h2></div>
+          <div className="panel-body"><ul className="inbox">{d.moves.map((x) => (
+            <li key={x.id}><div><strong>{x.number}</strong> · {date(x.moved_on)} · {x.kind === "return" ? "back to the store"
+              : x.direction === "out" ? <>sent to <Link to={`/app/procurement/sites/${x.to_project}`}>{x.to_project}</Link></>
+              : <>received from <Link to={`/app/procurement/sites/${x.from_project}`}>{x.from_project}</Link></>} · {inr(x.value)}
+              <div className="muted">{x.lines.map((l) => `${l.name}: ${l.qty} ${l.unit}${l.serials?.length ? ` (${l.serials.join(", ")})` : ""}`).join("; ")} · by {x.created_by}</div>
+              <p className="inbox-reason">“{x.reason}”</p></div></li>
+          ))}</ul></div>
+        </section>)}
       <section className="panel"><div className="panel-head"><h2>Counts at site</h2></div><div className="panel-body"><CountList rows={d.counts} /></div></section>
       <section className="panel"><div className="panel-head"><h2>Asked from the store</h2></div>
         <div className="panel-body">{d.requests.length === 0 ? <p className="empty">No issue requests for this site.</p> : (
@@ -382,6 +437,8 @@ export function SiteStockPage() {
       </section>
       {dialog === "use" && <UseDialog code={code} sheet={d.sheet} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "count" && <CountDialog location={code} label={`${code} site`} onClose={() => setDialog(null)} onDone={done} />}
+      {(dialog === "return" || dialog === "transfer") && <MoveDialog code={code} sheet={d.sheet} transfer={dialog === "transfer"} projects={projects}
+                                                                    onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "ask" && <RaiseDialog projects={[]} project={code} onClose={() => setDialog(null)} onDone={(_, id) => nav(`/app/procurement/issue-requests/${id}`)} />}
     </ProcurementShell>
   );
@@ -390,13 +447,14 @@ export function SiteStockPage() {
 function UseDialog({ code, sheet, onClose, onDone }: { code: string; sheet: SheetLine[]; onClose: () => void; onDone: (m: string) => void }) {
   const refresh = useRefresh();
   const [qty, setQty] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [on, setOn] = useState("");
   const [task, setTask] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: () => api<{ number: string; value: string }>(`/api/supply/projects/${code}/consumption`, { method: "POST", body: JSON.stringify({
-      used_on: on || null, task, note, lines: Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([item_code, v]) => ({ item_code, qty: v })) }) }),
+      used_on: on || null, task, note, lines: Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([item_code, v]) => ({ item_code, qty: v, serials: picked[item_code] ?? [] })) }) }),
     onSuccess: (r) => { refresh(); onDone(`${r.number}: ${inr(r.value)} of material recorded as used at ${code}.`); },
     onError: (e) => setError(errorText(e)),
   });
@@ -407,9 +465,13 @@ function UseDialog({ code, sheet, onClose, onDone }: { code: string; sheet: Shee
           <table className="data order-lines">
             <thead><tr><th>Item</th><th className="r">At site</th><th className="r">Used</th></tr></thead>
             <tbody>{sheet.map((x) => (
-              <tr key={x.item_code}><td>{x.name}<span className="sub">{x.category_label}</span></td><td className="r num nowrap">{x.book} {x.unit}</td>
-                <td className="r"><input className="num-in" aria-label={`Used ${x.name}`} inputMode="decimal" value={qty[x.item_code] ?? ""}
-                                         onChange={(e) => setQty({ ...qty, [x.item_code]: e.target.value })} /></td></tr>
+              <tr key={x.item_code}><td>{x.name}<span className="sub">{x.category_label}</span>
+                <SerialPick serials={x.serials} picked={picked[x.item_code] ?? []} legend="Tick the units installed"
+                            setPicked={(v) => { setPicked({ ...picked, [x.item_code]: v }); setQty({ ...qty, [x.item_code]: v.length ? String(v.length) : "" }); }} /></td>
+                <td className="r num nowrap">{x.book} {x.unit}</td>
+                <td className="r">{x.serials.length ? <span className="num">{(picked[x.item_code] ?? []).length || "–"}</span> : (
+                  <input className="num-in" aria-label={`Used ${x.name}`} inputMode="decimal" value={qty[x.item_code] ?? ""}
+                         onChange={(e) => setQty({ ...qty, [x.item_code]: e.target.value })} />)}</td></tr>
             ))}</tbody>
           </table>
         </div>
@@ -421,6 +483,58 @@ function UseDialog({ code, sheet, onClose, onDone }: { code: string; sheet: Shee
         {error && <div className="form-error" role="alert">{error}</div>}
         <div className="form-actions">
           <button className="btn btn-primary" type="submit" disabled={m.isPending || !Object.values(qty).some((v) => Number(v) > 0)}>Record use</button>
+          <button className="btn btn-ghost" type="button" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function MoveDialog({ code, sheet, transfer, projects, onClose, onDone }: {
+  code: string; sheet: SheetLine[]; transfer: boolean; projects: { code: string; name: string }[]; onClose: () => void; onDone: (m: string) => void;
+}) {
+  const refresh = useRefresh();
+  const [to, setTo] = useState("");
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const m = useMutation({
+    mutationFn: () => api<{ number: string; value: string; to: string }>(`/api/supply/projects/${code}/${transfer ? "transfers" : "returns"}`, { method: "POST", body: JSON.stringify({
+      to_project: transfer ? to : undefined, reason,
+      lines: Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([item_code, v]) => ({ item_code, qty: v, serials: picked[item_code] ?? [] })) }) }),
+    onSuccess: (r) => { refresh(); onDone(transfer ? `${r.number}: ${inr(r.value)} of material sent to ${r.to}. The cost moved with it.`
+      : `${r.number}: ${inr(r.value)} of material back in the store and taken off ${code}'s cost.`); },
+    onError: (e) => setError(errorText(e)),
+  });
+  return (
+    <Dialog title={transfer ? `Send material from ${code} to another site` : `Return surplus from ${code} to the store`} onClose={onClose} wide>
+      <form onSubmit={(e) => { e.preventDefault(); setError(null); m.mutate(); }} noValidate>
+        {transfer && (
+          <label className="field"><span className="field-label">To project</span>
+            <select value={to} onChange={(e) => setTo(e.target.value)}>
+              <option value="">Choose…</option>{projects.filter((p) => p.code !== code).map((p) => <option key={p.code} value={p.code}>{p.code} {p.name}</option>)}
+            </select></label>)}
+        <div className="table-wrap">
+          <table className="data order-lines">
+            <thead><tr><th>Item</th><th className="r">At site</th><th className="r">{transfer ? "Send" : "Return"}</th></tr></thead>
+            <tbody>{sheet.map((x) => (
+              <tr key={x.item_code}><td>{x.name}<span className="sub">{x.category_label}</span>
+                <SerialPick serials={x.serials} picked={picked[x.item_code] ?? []} legend="Tick the units going"
+                            setPicked={(v) => { setPicked({ ...picked, [x.item_code]: v }); setQty({ ...qty, [x.item_code]: v.length ? String(v.length) : "" }); }} /></td>
+                <td className="r num nowrap">{x.book} {x.unit}</td>
+                <td className="r">{x.serials.length ? <span className="num">{(picked[x.item_code] ?? []).length || "–"}</span> : (
+                  <input className="num-in" aria-label={`${transfer ? "Send" : "Return"} ${x.name}`} inputMode="decimal" value={qty[x.item_code] ?? ""}
+                         onChange={(e) => setQty({ ...qty, [x.item_code]: e.target.value })} />)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <label className="field"><span className="field-label">Why</span>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={transfer ? "For example: short at the other site" : "For example: spare after commissioning"} /></label>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <div className="form-actions">
+          <button className="btn btn-primary" type="submit" disabled={m.isPending || (transfer && !to) || !Object.values(qty).some((v) => Number(v) > 0)}>
+            {transfer ? "Send to the site" : "Return to the store"}</button>
           <button className="btn btn-ghost" type="button" onClick={onClose}>Cancel</button>
         </div>
       </form>

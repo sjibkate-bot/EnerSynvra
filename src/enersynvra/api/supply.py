@@ -526,6 +526,7 @@ def site_stock(code: str, date_from: str | None = None, date_to: str | None = No
     def run() -> dict[str, Any]:
         rec = stockctl.reconciliation(s, code, date_from, date_to)
         return {**rec, "consumptions": stockctl.consumptions(s, code), "sheet": stockctl.count_sheet(s, code),
+                "moves": stockctl.site_moves(s, code), "serials": stockctl._serials_here(s, code),
                 "requests": stockctl.requests(s, "", code)["requests"]}
     return _run(run)
 
@@ -534,6 +535,18 @@ def site_stock(code: str, date_from: str | None = None, date_to: str | None = No
 def record_consumption(code: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
     from ..supply import stockctl
     return _run(lambda: stockctl.record_consumption(s, code, body, user.email))
+
+
+@router.post("/projects/{code}/returns", status_code=201)
+def return_to_store(code: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.move_from_site(s, _poster(s, user), code, body, user.email, None))
+
+
+@router.post("/projects/{code}/transfers", status_code=201)
+def transfer_to_site(code: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.move_from_site(s, _poster(s, user), code, body, user.email, str(body.get("to_project") or "")))
 
 
 @router.get("/counts/sheet")
