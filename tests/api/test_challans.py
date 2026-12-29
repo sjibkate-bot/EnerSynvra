@@ -18,6 +18,19 @@ def _h(client, who):
     return login(client, f"{who}@iniksa.com")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def give_the_stock_back(client):
+    """These tests issue most of the demo store; put it back afterwards so later tests have stock to work with."""
+    yield
+    meera = login(client, "projects@iniksa.com")
+    for code in ("PRJ-002", "PRJ-004"):
+        rows = client.get(f"{S}/projects/{code}/site-stock", headers=meera).json()["rows"]
+        have = next((r["closing"] for r in rows if r["item_code"] == "STR-RCC"), "0")
+        if Decimal(have) > 0:
+            r = client.post(f"{S}/projects/{code}/returns", headers=meera, json={"reason": "Test clean-up", "lines": [{"item_code": "STR-RCC", "qty": have}]})
+            assert r.status_code == 201, r.text
+
+
 def _issue(client, project, qty):
     r = client.post(f"{S}/issues", headers=_h(client, "purchase"), json={"project": project, "lines": [{"item_code": "STR-RCC", "qty": str(qty)}]})
     assert r.status_code == 201, r.text
