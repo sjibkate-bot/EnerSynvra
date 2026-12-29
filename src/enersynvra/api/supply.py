@@ -454,6 +454,118 @@ def checks(as_of: str | None = None, _: Principal = Depends(FIN_VIEW), s: Sessio
     return {"stock": stores.stock_check(s), "grni": stores.grni_ageing(s, as_of)}
 
 
+# ---- stock control: material requests, consumption at site, counts, reorder, reconciliation, valuation --------------
+
+def _site_or_store(ctx: UserContext = Depends(user_context), _: Principal = Depends(signed_in)) -> Principal:
+    """The site team (Project execution) or Purchase and the store (Procurement & supply)."""
+    if not (access.allows(ctx.levels, "supply", "edit") or access.allows(ctx.levels, "projects", "edit")):
+        raise HTTPException(403, "This needs Edit access to Procurement & supply or to Project execution.")
+    return ctx.principal
+
+
+class IssueRequestIn(BaseModel):
+    project: str = Field(max_length=40)
+    needed_by: str | None = Field(default=None, max_length=10)
+    reason: str = Field(default="", max_length=500)
+    lines: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+
+
+class IssueDecisionIn(BaseModel):
+    approve: bool
+    note: str = Field(default="", max_length=500)
+
+
+@router.get("/issue-requests")
+def issue_requests(project: str | None = None, user: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    out = stockctl.requests(s, user.email, project)
+    out["projects"] = [{"code": r.code, "name": r.name} for r in s.execute(text("SELECT code, name FROM projects WHERE stage <> 'handed_over' ORDER BY code"))]
+    return out
+
+
+@router.post("/issue-requests", status_code=201)
+def raise_issue_request(body: IssueRequestIn, user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.raise_request(s, body.model_dump(), user.email))
+
+
+@router.get("/issue-requests/{rid}")
+def issue_request(rid: UUID, user: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.request_detail(s, rid, user.email))
+
+
+@router.post("/issue-requests/{rid}/decision")
+def decide_issue_request(rid: UUID, body: IssueDecisionIn, user: Principal = Depends(signed_in), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.decide(s, rid, body.approve, body.note, user.email))
+
+
+@router.post("/issue-requests/{rid}/withdraw")
+def withdraw_issue_request(rid: UUID, user: Principal = Depends(signed_in), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.withdraw(s, rid, user.email))
+
+
+@router.post("/issue-requests/{rid}/close")
+def close_issue_request(rid: UUID, body: NoteIn, user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.close(s, rid, body.note, user.email))
+
+
+@router.get("/sites")
+def sites(_: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> list[dict[str, Any]]:
+    from ..supply import stockctl
+    return stockctl.sites(s)
+
+
+@router.get("/projects/{code}/site-stock")
+def site_stock(code: str, date_from: str | None = None, date_to: str | None = None, _: Principal = Depends(_can_see_project),
+               s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    def run() -> dict[str, Any]:
+        rec = stockctl.reconciliation(s, code, date_from, date_to)
+        return {**rec, "consumptions": stockctl.consumptions(s, code), "sheet": stockctl.count_sheet(s, code),
+                "requests": stockctl.requests(s, "", code)["requests"]}
+    return _run(run)
+
+
+@router.post("/projects/{code}/consumption", status_code=201)
+def record_consumption(code: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.record_consumption(s, code, body, user.email))
+
+
+@router.get("/counts/sheet")
+def count_sheet(location: str = "STORE", _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> list[dict[str, Any]]:
+    from ..supply import stockctl
+    return _run(lambda: stockctl.count_sheet(s, location))
+
+
+@router.get("/counts")
+def list_counts(location: str | None = None, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> list[dict[str, Any]]:
+    from ..supply import stockctl
+    return stockctl.counts(s, location)
+
+
+@router.post("/counts", status_code=201)
+def record_count(body: dict[str, Any], user: Principal = Depends(_site_or_store), ctx: UserContext = Depends(user_context),
+                 s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    loc = str(body.get("location") or "STORE")
+    if loc == "STORE" and not access.allows(ctx.levels, "supply", "edit"):
+        raise HTTPException(403, "Counting the store needs Edit access to Procurement & supply.")
+    return _run(lambda: stockctl.record_count(s, _poster(s, user), loc, body, user.email))
+
+
+@router.get("/stock-control")
+def stock_control(date_from: str | None = None, date_to: str | None = None, as_of: str | None = None,
+                  _: Principal = Depends(VIEW), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import stockctl
+    return _run(lambda: {"reorder": stockctl.below_reorder(s), "valuation": stockctl.valuation(s, as_of),
+                         "store": stockctl.reconciliation(s, "STORE", date_from, date_to), "sites": stockctl.sites(s)})
+
+
 # ---- work orders: services and subcontracted work, paid on measured work -----------------------------------------
 
 def _site_team(ctx: UserContext = Depends(user_context), _: Principal = Depends(signed_in)) -> Principal:

@@ -8,7 +8,7 @@ import { api } from "../../lib/api";
 import { allows, useMe } from "../../lib/access";
 import { ago, date, inr, inr2 } from "../../lib/format";
 import {
-  BillMatch, MATCH_PILL, Order, RECEIPT_LABEL, Receipt, Receiving, StockLine, useBills, useReceiving, useStock,
+  BillMatch, IssueReqDetail, MATCH_PILL, Order, RECEIPT_LABEL, Receipt, Receiving, StockLine, useBills, useReceiving, useStock,
 } from "../../lib/supply";
 import { LoadError, Loading } from "../Dashboard";
 import { Notice, ProcurementShell, errorText } from "./ProcurementPages";
@@ -396,10 +396,16 @@ export function ProcurementStock() {
   );
 }
 
-function IssueDialog({ store, projects, onClose, onDone }: { store: StockLine[]; projects: { code: string; name: string }[]; onClose: () => void; onDone: (m: string) => void }) {
+export function IssueDialog({ store, projects, request, onClose, onDone }: {
+  store: StockLine[]; projects: { code: string; name: string }[]; request?: IssueReqDetail; onClose: () => void; onDone: (m: string) => void;
+}) {
   const qc = useQueryClient();
-  const [project, setProject] = useState("");
-  const [qty, setQty] = useState<Record<string, string>>({});
+  const [project, setProject] = useState(request?.project ?? "");
+  // Against an approved request: only its items, prefilled with what is still to issue (up to what the store holds).
+  const left = Object.fromEntries((request?.lines ?? []).map((l) => [l.item_code, l.left]));
+  const rows = request ? store.filter((x) => Number(left[x.item_code] ?? 0) > 0) : store;
+  const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(request ? rows.filter((x) => x.serials.length === 0)
+    .map((x) => [x.item_code, String(Math.min(Number(left[x.item_code]), Number(x.qty)))]) : []));
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [note, setNote] = useState("");
   const bySerial = (x: StockLine) => x.serials.length > 0;
@@ -412,21 +418,23 @@ function IssueDialog({ store, projects, onClose, onDone }: { store: StockLine[];
   const [error, setError] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: () => api<{ number: string; value: string }>("/api/supply/issues", { method: "POST", body: JSON.stringify({
-      project, note, lines: Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([item_code, v]) => ({ item_code, qty: v, serials: picked[item_code] ?? [] })) }) }),
+      project, note, request_id: request?.id, lines: Object.entries(qty).filter(([, v]) => Number(v) > 0).map(([item_code, v]) => ({ item_code, qty: v, serials: picked[item_code] ?? [] })) }) }),
     onSuccess: (r) => { invalidate(qc); onDone(`${r.number}: ${inr(r.value)} of material issued to ${project}, now charged to the project.`); },
     onError: (e) => setError(errorText(e)),
   });
   return (
-    <Dialog title="Issue material to a project" onClose={onClose} wide>
+    <Dialog title={request ? `Issue against ${request.number}` : "Issue material to a project"} onClose={onClose} wide>
       <form onSubmit={(e) => { e.preventDefault(); setError(null); m.mutate(); }} noValidate>
+        {request ? <p className="muted">To {request.project} {request.project_name}. Issue all of it now or part of it; the rest stays open on the request.</p> : (
         <label className="field"><span className="field-label">To project</span>
           <select value={project} onChange={(e) => setProject(e.target.value)}>
             <option value="">Choose…</option>{projects.map((p) => <option key={p.code} value={p.code}>{p.code} {p.name}</option>)}
-          </select></label>
+          </select></label>)}
+        {request && rows.length === 0 && <p className="empty">None of the items still to issue are in the store.</p>}
         <div className="table-wrap">
           <table className="data order-lines">
-            <thead><tr><th>Item</th><th className="r">In store</th><th className="r">Issue</th></tr></thead>
-            <tbody>{store.map((x) => (
+            <thead><tr><th>Item</th>{request && <th className="r">Still to issue</th>}<th className="r">In store</th><th className="r">Issue</th></tr></thead>
+            <tbody>{rows.map((x) => (
               <tr key={x.item_code}><td>{x.name}<span className="sub">Bought for {x.bought_for || "stock"}</span>
                 {bySerial(x) && (
                   <fieldset className="serial-pick">
@@ -435,7 +443,7 @@ function IssueDialog({ store, projects, onClose, onDone }: { store: StockLine[];
                       <label key={sn}><input type="checkbox" checked={(picked[x.item_code] ?? []).includes(sn)} onChange={() => toggle(x.item_code, sn)} /> {sn}</label>
                     ))}
                   </fieldset>
-                )}</td><td className="r num">{x.qty} {x.unit}</td>
+                )}</td>{request && <td className="r num">{left[x.item_code]}</td>}<td className="r num">{x.qty} {x.unit}</td>
                 <td className="r">{bySerial(x) ? <span className="num">{(picked[x.item_code] ?? []).length || "–"}</span> : (
                   <input className="num-in" aria-label={`Issue ${x.name}`} inputMode="decimal" value={qty[x.item_code] ?? ""}
                          onChange={(e) => setQty({ ...qty, [x.item_code]: e.target.value })} />)}</td></tr>

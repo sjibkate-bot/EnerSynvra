@@ -30,9 +30,10 @@ export default function Approvals() {
   const heldBills = pick("bills", q.data.held_bills);
   const changeOrders = pick("change_orders", q.data.change_orders);
   const workOrders = pick("work_orders", q.data.work_orders);
+  const issueReqs = pick("issue_requests", q.data.material_requests);
   const all = q.data.quotes.length + q.data.changes.length + (q.data.plans?.length ?? 0) + (q.data.orders?.length ?? 0) + (q.data.requests?.length ?? 0)
-    + (q.data.held_bills?.length ?? 0) + (q.data.change_orders?.length ?? 0) + (q.data.work_orders?.length ?? 0);
-  const shownCount = quotes.length + changes.length + plans.length + orders.length + requests.length + heldBills.length + changeOrders.length + workOrders.length;
+    + (q.data.held_bills?.length ?? 0) + (q.data.change_orders?.length ?? 0) + (q.data.work_orders?.length ?? 0) + (q.data.material_requests?.length ?? 0);
+  const shownCount = quotes.length + changes.length + plans.length + orders.length + requests.length + heldBills.length + changeOrders.length + workOrders.length + issueReqs.length;
   const roleLine = duties.length
     ? `You approve as ${duties.map((d) => d.label + (d.acting_as === "delegate" ? " (standing in)" : "")).join(" and ")}.`
     : "You do not hold an approval duty. An administrator assigns them in Settings.";
@@ -47,7 +48,7 @@ export default function Approvals() {
                    shown={shownCount} total={all} noun="items" filtered={!!type} onClear={() => setType("")}>
           <FilterSelect label="Types" all="Everything waiting" value={type} onChange={setType} options={[
             ["quotes", "Quotations"], ["change_orders", "Change orders"], ["work_orders", "Work orders"], ["orders", "Purchase orders"],
-            ["bills", "Held supplier bills"], ["requests", "Purchase requests"], ["plans", "Project plans"], ["rules", "Business rule changes"]]} />
+            ["bills", "Held supplier bills"], ["requests", "Purchase requests"], ["issue_requests", "Material from the store"], ["plans", "Project plans"], ["rules", "Business rule changes"]]} />
         </ListTools>
       )}
       {(!type || type === "quotes") && <section className="panel" aria-labelledby="ap-q">
@@ -114,6 +115,28 @@ export default function Approvals() {
                   <div className="inbox-act">
                     <span className="pill pill-warning">Your step: {x.duty}{x.acting_as === "delegate" ? " (standing in)" : ""}</span>
                     <Link className="btn btn-small btn-primary" to={`/app/procurement/work-orders/${x.id}`}>Review</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {issueReqs.length > 0 && (
+        <section className="panel" aria-labelledby="ap-ir">
+          <div className="panel-head"><h2 id="ap-ir">Material asked from the store</h2><span className="aside">{issueReqs.length}</span></div>
+          <div className="panel-body">
+            <ul className="inbox">
+              {issueReqs.map((x) => (
+                <li key={x.id}>
+                  <div>
+                    <Link to={`/app/procurement/issue-requests/${x.id}`}><strong>{x.number}</strong></Link> for {x.project} {x.project_name}
+                    <div className="muted">{x.lines.map((l) => `${l.name}: ${l.qty} ${l.unit}`).join("; ")} · from {x.requested_by}, {ago(x.created_at)}</div>
+                    {x.reason && <p className="inbox-reason">“{x.reason}”</p>}
+                  </div>
+                  <div className="inbox-act">
+                    <Link className="btn btn-small btn-primary" to={`/app/procurement/issue-requests/${x.id}`}>Review</Link>
                   </div>
                 </li>
               ))}

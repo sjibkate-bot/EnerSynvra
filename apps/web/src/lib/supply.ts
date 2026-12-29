@@ -149,7 +149,7 @@ export type Receiving = { status: "none" | "partial" | "full" | "closed"; lines:
 export type StockLine = { item_code: string; name: string; category: Category; category_label: string; unit: string; qty: string; value: string; rate: string; bought_for: string;
   serials: string[]; serial_tracked: boolean };
 export type Issue = { id: string; number: string; project: string; issued_on: string; lines: { item_code: string; name: string; unit: string; qty: string; value: string; serials?: string[] }[]; value: string; note: string; created_by: string };
-export type SiteLine = { item_code: string | null; name: string; category_label: string; unit: string; qty: string; value: string; delivered: string; issued: string; serials: string[] };
+export type SiteLine = { item_code: string | null; name: string; category_label: string; unit: string; qty: string; value: string; delivered: string; issued: string; serials: string[]; used?: string; adjusted?: string };
 
 export const MATCH_PILL: Record<BillMatch["status"], string> = { matched: "pill pill-good", held: "pill pill-critical", released: "pill pill-warning", cancelled: "pill" };
 export const RECEIPT_LABEL = { none: "Nothing received yet", partial: "Partly received", full: "Fully received", closed: "Closed" } as const;
@@ -186,3 +186,48 @@ export const useMasterItem = (code: string | null) =>
 /** The bill of materials as planned against what has been bought, for one project. */
 export type Plan = { planned: string; added_by_requests: string; unbudgeted: string; ordered: string; in_progress: string; price_difference: string; not_ordered: string;
   expected: string; lines: number; lines_ordered: number; lines_received: number };
+
+// ---- stock control: issue requests from site, use at site, counts, reorder, reconciliation, valuation ----
+export type IssueReqStatus = "pending" | "approved" | "rejected" | "withdrawn" | "part_issued" | "issued" | "closed";
+export type IssueReqLine = { item_code: string; name: string; category: string; unit: string; qty: string; issued?: string; left: string; in_store: string };
+export type IssueReq = {
+  id: string; number: string; project: string; project_name: string; needed_by: string | null; lines: IssueReqLine[]; reason: string;
+  status: IssueReqStatus; status_label: string; requested_by: string; requested_by_email: string; created_at: string;
+  decided_by: string | null; decided_at: string | null; decision_note: string | null;
+};
+export type IssueReqDetail = IssueReq & { approver: string; can_decide: boolean; issues: { id: string; number: string; issued_on: string; value: string }[] };
+export const ISSUE_REQ_PILL: Record<IssueReqStatus, string> = {
+  pending: "pill pill-warning", approved: "pill pill-good", part_issued: "pill pill-warning", issued: "pill pill-good",
+  rejected: "pill pill-critical", withdrawn: "pill", closed: "pill",
+};
+export type CountLine = { item_code: string; name: string; category_label?: string; unit: string; book: string; counted: string; difference: string; rate: string; value_difference: string; reason?: string };
+export type StockCount = { id: string; number: string; location: string; location_label: string; counted_on: string; lines: CountLine[]; items: number; differences: number;
+  value_difference: string; note: string; posted: boolean; created_by: string };
+export type SheetLine = { item_code: string; name: string; category_label: string; unit: string; book: string; rate: string };
+export type ReconRow = { item_code: string; name: string; category_label: string; unit: string; opening: string; received: string; issued_in: string; issued_out: string;
+  consumed: string; adjusted: string; closing: string; closing_value: string; consumed_value: string; adjusted_value: string;
+  last_count: { number: string; on: string; counted: string; difference: string; value_difference: string } | null;
+  planned?: string | null; used_vs_plan?: string | null };
+export type Recon = { location: string; location_label: string; from: string | null; to: string | null; rows: ReconRow[]; totals: Record<string, string>;
+  counts: StockCount[]; last_counted: string | null };
+export type Consumption = { id: string; number: string; used_on: string; task: string; lines: { item_code: string; name: string; unit: string; qty: string; value: string }[];
+  value: string; note: string; created_by: string };
+export type SiteSummary = { project: string; name: string; stage: string; value: string; used: string; adjusted: string; last_counted: string | null };
+export type ReorderRow = { item_code: string; name: string; category_label: string; unit: string; in_store: string; reorder_level: string; on_order: string; suggest: string };
+export type Valuation = { as_of: string; method: string; total: string; by_category: { category: string; value: string }[];
+  rows: { item_code: string; name: string; category_label: string; unit: string; qty: string; rate: string; value: string; last_received: string | null; age_days: number | null; reorder_level: string | null }[] };
+
+export const useIssueRequests = (project?: string) =>
+  useQuery({ queryKey: ["supply", "issue-requests", project ?? ""], queryFn: () => api<{ requests: IssueReq[]; approver: string; can_decide: boolean; projects: { code: string; name: string }[] }>(
+    `/api/supply/issue-requests${project ? `?project=${encodeURIComponent(project)}` : ""}`) });
+export const useIssueRequest = (id: string) =>
+  useQuery({ queryKey: ["supply", "issue-request", id], queryFn: () => api<IssueReqDetail>(`/api/supply/issue-requests/${id}`) });
+export const useSites = () => useQuery({ queryKey: ["supply", "sites"], queryFn: () => api<SiteSummary[]>("/api/supply/sites") });
+export const useSiteStock = (code: string, from: string, to: string) =>
+  useQuery({ queryKey: ["supply", "site-stock", code, from, to], queryFn: () => api<Recon & { consumptions: Consumption[]; sheet: SheetLine[]; requests: IssueReq[] }>(
+    `/api/supply/projects/${code}/site-stock?${new URLSearchParams({ ...(from && { date_from: from }), ...(to && { date_to: to }) })}`) });
+export const useStockControl = (from: string, to: string) =>
+  useQuery({ queryKey: ["supply", "stock-control", from, to], queryFn: () => api<{ reorder: ReorderRow[]; valuation: Valuation; store: Recon; sites: SiteSummary[] }>(
+    `/api/supply/stock-control?${new URLSearchParams({ ...(from && { date_from: from }), ...(to && { date_to: to }) })}`) });
+export const useCountSheet = (location: string, enabled: boolean) =>
+  useQuery({ queryKey: ["supply", "count-sheet", location], queryFn: () => api<SheetLine[]>(`/api/supply/counts/sheet?location=${encodeURIComponent(location)}`), enabled });

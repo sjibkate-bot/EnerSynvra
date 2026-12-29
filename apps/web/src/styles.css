@@ -1618,3 +1618,13 @@ select { max-width: 100%; }
   .list-tools .list-search { max-width: none; }
   .list-tools .list-count { margin-left: 0; width: 100%; }
 }
+
+/* Stock control */
+.form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.form-row > .field { min-width: 160px; }
+.form-row > .field.grow { flex: 1 1 240px; }
+.form-row.period { margin-bottom: 8px; }
+.form-row.period .link-btn { margin-bottom: 14px; }
+.inline-check { display: inline-flex; gap: 8px; align-items: center; margin: 4px 0 10px; font-size: 14px; }
+table.recon td, table.recon th { white-space: nowrap; }
+table.recon td:first-child { white-space: normal; min-width: 180px; }

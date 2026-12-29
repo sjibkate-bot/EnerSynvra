@@ -319,12 +319,14 @@ def store_stock(s: Session) -> list[dict[str, Any]]:
 def at_site(s: Session, project: str) -> list[dict[str, Any]]:
     rows = s.execute(text(
         "SELECT item_code, name, category, unit, sum(qty) AS qty, sum(value) AS value, "
-        "sum(qty) FILTER (WHERE kind = 'receipt') AS delivered, sum(qty) FILTER (WHERE kind = 'issue_in') AS issued "
+        "sum(qty) FILTER (WHERE kind = 'receipt') AS delivered, sum(qty) FILTER (WHERE kind = 'issue_in') AS issued, "
+        "sum(-qty) FILTER (WHERE kind = 'consumed') AS used, sum(qty) FILTER (WHERE kind = 'count_adjust') AS adjusted "
         "FROM stock_moves WHERE location = :p GROUP BY item_code, name, category, unit ORDER BY category, name"), {"p": project})
     labels = cat_labels(s)
     sns = _serials_by_item(serial_places(s, project))
     return [{"item_code": r.item_code, "name": r.name, "category_label": labels.get(r.category, r.category), "unit": r.unit,
              "qty": _qty(r.qty), "value": _money(r.value), "delivered": _qty(Decimal(r.delivered or 0)), "issued": _qty(Decimal(r.issued or 0)),
+             "used": _qty(Decimal(r.used or 0)), "adjusted": _qty(Decimal(r.adjusted or 0)),
              "serials": sns.get(r.item_code, []) if r.item_code else []} for r in rows]
 
 
@@ -362,6 +364,10 @@ def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> 
                       "qty": _qty(qty), "rate": _money(rate), "value": _money(value), "serials": serials})
     if not lines:
         raise ProcError("Add at least one item to issue.")
+    req = None
+    if body.get("request_id"):
+        from . import stockctl
+        req = stockctl.check_issue_against(s, body["request_id"], code, lines)
     total = sum((Decimal(x["value"]) for x in lines), Decimal(0))
     number = next_number(s, "ISS")
     iid: Any = s.execute(text("SELECT gen_random_uuid()")).scalar_one()
@@ -369,10 +375,13 @@ def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> 
     for x in lines:
         by_class[_item_class(x["category"])] = by_class.get(_item_class(x["category"]), Decimal(0)) + Decimal(x["value"])
     jid = _post(poster, f"ISS-{iid}", "MATERIAL_ISSUED", on, number, "cost", by_class, {}, {"project": code, "warehouse": STORE})
-    s.execute(text("INSERT INTO material_issues (id, tenant_id, number, project_code, issued_on, lines, value, note, journal_id, created_by) "
-                   "VALUES (:id, current_setting('app.tenant_id')::uuid, :n, :c, :on, CAST(:l AS jsonb), :v, :nt, :j, :e)"),
+    s.execute(text("INSERT INTO material_issues (id, tenant_id, number, project_code, issued_on, lines, value, note, journal_id, created_by, "
+                   "request_id) VALUES (:id, current_setting('app.tenant_id')::uuid, :n, :c, :on, CAST(:l AS jsonb), :v, :nt, :j, :e, :rq)"),
               {"id": iid, "n": number, "c": code, "on": on, "l": json.dumps(lines), "v": total,
-               "nt": " ".join(str(body.get("note") or "").split())[:500], "j": jid, "e": email})
+               "nt": " ".join(str(body.get("note") or "").split())[:500], "j": jid, "e": email, "rq": req.id if req else None})
+    if req is not None:
+        from . import stockctl
+        stockctl.record_issue_against(s, req, lines)
     for x in lines:
         _move(s, STORE, x, -Decimal(x["qty"]), -Decimal(x["value"]), "issue_out", "issue", iid, number, code, x["serials"], email)
         _move(s, code, x, Decimal(x["qty"]), Decimal(x["value"]), "issue_in", "issue", iid, number, code, x["serials"], email)
@@ -381,10 +390,12 @@ def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> 
 
 def issues(s: Session, project: str | None = None) -> list[dict[str, Any]]:
     names = _names(s)
-    rows = s.execute(text("SELECT * FROM material_issues WHERE (CAST(:p AS text) IS NULL OR project_code = :p) ORDER BY issued_on DESC, number DESC"),
+    rows = s.execute(text("SELECT i.*, q.number AS request_number FROM material_issues i LEFT JOIN store_requests q ON q.id = i.request_id "
+                          "WHERE (CAST(:p AS text) IS NULL OR i.project_code = :p) ORDER BY i.issued_on DESC, i.number DESC"),
                      {"p": project})
     return [{"id": str(r.id), "number": r.number, "project": r.project_code, "issued_on": r.issued_on.isoformat(), "lines": r.lines,
-             "value": _money(r.value), "note": r.note, "created_by": names.get(r.created_by, r.created_by)} for r in rows]
+             "value": _money(r.value), "note": r.note, "created_by": names.get(r.created_by, r.created_by),
+             "request_id": str(r.request_id) if r.request_id else None, "request_number": r.request_number} for r in rows]
 
 
 # ---- three-way match ------------------------------------------------------------------------------------------
@@ -773,10 +784,13 @@ def serial_lookup(s: Session, q: str) -> list[dict[str, Any]]:
 
 
 _MOVE_SQL = (
-    "SELECT m.*, coalesce(g.received_on, i.issued_on, m.created_at::date) AS on_date FROM stock_moves m "
+    "SELECT m.*, coalesce(g.received_on, i.issued_on, c.used_on, k.counted_on, m.created_at::date) AS on_date FROM stock_moves m "
     "LEFT JOIN goods_receipts g ON m.ref_type = 'goods_receipt' AND g.id = m.ref_id "
-    "LEFT JOIN material_issues i ON m.ref_type = 'issue' AND i.id = m.ref_id ")
-KIND_LABELS = {"receipt": "Received", "issue_out": "Issued to site", "issue_in": "Issued from store"}
+    "LEFT JOIN material_issues i ON m.ref_type = 'issue' AND i.id = m.ref_id "
+    "LEFT JOIN site_consumptions c ON m.ref_type = 'consumption' AND c.id = m.ref_id "
+    "LEFT JOIN stock_counts k ON m.ref_type = 'count' AND k.id = m.ref_id ")
+KIND_LABELS = {"receipt": "Received", "issue_out": "Issued to site", "issue_in": "Issued from store", "consumed": "Used at site",
+               "count_adjust": "Count difference"}
 
 
 def stock_card(s: Session, item_code: str, location: str, frm: str | None, to: str | None) -> dict[str, Any]:

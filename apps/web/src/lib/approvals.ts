@@ -1,3 +1,4 @@
+import type { IssueReq } from "./supply";
 // Approvals inbox and pending business-rule changes.
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
@@ -18,7 +19,7 @@ export type InboxWork = { id: string; number: string; project: string; vendor: s
   acting_as: "holder" | "delegate"; submitted_by: string; submitted_at: string | null };
 export type Inbox = {
   duties: { duty: string; label: string; acting_as: "holder" | "delegate" }[];
-  quotes: InboxQuote[]; changes: PendingChange[]; plans?: InboxPlan[]; orders?: InboxOrder[]; requests?: InboxRequest[]; held_bills?: BillMatch[]; change_orders?: InboxChange[]; work_orders?: InboxWork[]; count: number;
+  quotes: InboxQuote[]; changes: PendingChange[]; plans?: InboxPlan[]; orders?: InboxOrder[]; requests?: InboxRequest[]; held_bills?: BillMatch[]; change_orders?: InboxChange[]; work_orders?: InboxWork[]; material_requests?: IssueReq[]; count: number;
 };
 
 export const useInbox = (enabled = true) =>

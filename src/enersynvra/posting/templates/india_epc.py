@@ -181,6 +181,24 @@ def rules(mapping: dict[str, str] | None = None, version: int = 1) -> list[Posti
             RuleLine(DR, acc("wip"), "cost", "Panels to project"),
             RuleLine(CR, acc("inventory_panels"), "cost", "Panels issued"),
         ], selectors={"item_class": "SOLAR_PANEL"}, required_dimensions=frozenset({"project", "warehouse"})),
+        rule("INV-COUNT-SHORT", "STOCK_COUNT_SHORT", [
+            RuleLine(DR, acc("overheads"), "value", "Stock short on physical count"),
+            RuleLine(CR, acc("inventory_other"), "value", "Stock written down to the count"),
+        ], required_dimensions=frozenset({"warehouse"}),
+            description="A store count finds less than the books: the shortage is written off as a loss"),
+        rule("INV-COUNT-SHORT-PANEL", "STOCK_COUNT_SHORT", [
+            RuleLine(DR, acc("overheads"), "value", "Panels short on physical count"),
+            RuleLine(CR, acc("inventory_panels"), "value", "Panels written down to the count"),
+        ], selectors={"item_class": "SOLAR_PANEL"}, required_dimensions=frozenset({"warehouse"})),
+        rule("INV-COUNT-EXCESS", "STOCK_COUNT_EXCESS", [
+            RuleLine(DR, acc("inventory_other"), "value", "Stock found on physical count"),
+            RuleLine(CR, acc("overheads"), "value", "Count gain"),
+        ], required_dimensions=frozenset({"warehouse"}),
+            description="A store count finds more than the books: the excess is brought into stock"),
+        rule("INV-COUNT-EXCESS-PANEL", "STOCK_COUNT_EXCESS", [
+            RuleLine(DR, acc("inventory_panels"), "value", "Panels found on physical count"),
+            RuleLine(CR, acc("overheads"), "value", "Count gain"),
+        ], selectors={"item_class": "SOLAR_PANEL"}, required_dimensions=frozenset({"warehouse"})),
         rule("AP-PRICE-DIFF", "PURCHASE_PRICE_DIFFERENCE", [
             RuleLine(DR, acc("wip"), "difference", "Bill above (below) order value, to project"),
             RuleLine(CR, acc("grni"), "difference", "GRNI back to order value"),

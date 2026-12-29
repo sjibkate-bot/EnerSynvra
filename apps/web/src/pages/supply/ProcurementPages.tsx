@@ -23,6 +23,9 @@ const TABS = [
   { to: "/app/procurement/work-orders", label: "Work orders" },
   { to: "/app/procurement/receipts", label: "Receipts" },
   { to: "/app/procurement/stock", label: "Stock" },
+  { to: "/app/procurement/issue-requests", label: "Issue requests" },
+  { to: "/app/procurement/sites", label: "Sites" },
+  { to: "/app/procurement/stock-control", label: "Stock control" },
   { to: "/app/procurement/ledger", label: "Ledger" },
   { to: "/app/procurement/bills", label: "Bills" },
   { to: "/app/procurement/vendors", label: "Vendors" },
@@ -31,7 +34,8 @@ const TABS = [
 
 function Shell({ title, summary, action, children }: { title: string; summary: string; action?: ReactNode; children: ReactNode }) {
   const path = useLocation().pathname;
-  const current = TABS.slice(1).find((t) => path.startsWith(t.to))?.to ?? "/app/procurement";
+  const current = TABS.slice(1).filter((t) => path === t.to || path.startsWith(t.to + "/"))
+    .sort((a, b) => b.to.length - a.to.length)[0]?.to ?? "/app/procurement";
   return (
     <div className="page">
       <div className="page-head">
@@ -730,14 +734,15 @@ function AtSite({ code }: { code: string }) {
   if (!q.data || q.data.at_site.length === 0) return null;
   return (
     <section className="panel" aria-labelledby="site-h">
-      <div className="panel-head"><h2 id="site-h">At site</h2><span className="aside">Delivered to site or issued from the store, charged to the project</span></div>
+      <div className="panel-head"><h2 id="site-h">At site</h2><span className="aside">Charged to the project · <Link to={`/app/procurement/sites/${code}`}>Record use, count and reconcile</Link></span></div>
       <div className="panel-body table-wrap">
         <table className="data">
-          <thead><tr><th>Item</th><th className="r">Delivered to site</th><th className="r">Issued from store</th><th className="r">Total</th><th className="r">Value</th></tr></thead>
+          <thead><tr><th>Item</th><th className="r">Delivered to site</th><th className="r">Issued from store</th><th className="r">Used</th><th className="r">Count difference</th><th className="r">At site now</th><th className="r">Value</th></tr></thead>
           <tbody>{q.data.at_site.map((x) => (
             <tr key={x.name}><td>{x.name}<span className="sub">{x.category_label}</span>
               {x.serials.length > 0 && <span className="sub serial-list">Serial numbers: {x.serials.join(", ")}</span>}</td><td className="r num">{Number(x.delivered) ? x.delivered : "–"}</td>
-              <td className="r num">{Number(x.issued) ? x.issued : "–"}</td><td className="r num nowrap"><strong>{x.qty}</strong> {x.unit}</td><td className="r num">{inr(x.value)}</td></tr>
+              <td className="r num">{Number(x.issued) ? x.issued : "–"}</td><td className="r num">{Number(x.used) ? x.used : "–"}</td>
+              <td className="r num">{Number(x.adjusted) ? x.adjusted : "–"}</td><td className="r num nowrap"><strong>{x.qty}</strong> {x.unit}</td><td className="r num">{inr(x.value)}</td></tr>
           ))}</tbody>
         </table>
       </div>
