@@ -120,6 +120,10 @@ function ItemDetail({ code, master, canEdit, onClose, onEdit, onMessage }: {
             <dt>Standard cost</dt><dd>{inr2(i.unit_cost)} per {i.unit}<span className="sub">The budget rate on new materials lists.</span></dd>
             {i.item_type === "stock" && <><dt>Stock</dt><dd>{i.in_store} {i.unit} in store{Number(i.reorder_level) ? `, reorder at ${i.reorder_level}` : ""}{i.serial_tracked ? " · serial numbers on receipt" : ""}</dd></>}
             <dt>Lead time</dt><dd>{i.lead_time_days ? `${i.lead_time_days} days` : <span className="muted">Not set</span>}</dd>
+            {i.category === "module" && <><dt>ALMM and DCR</dt><dd>{i.almm_model || <span className="muted">No ALMM model</span>}{i.almm_manufacturer && ` · ${i.almm_manufacturer}`}
+              {" · "}{i.dcr ? <span className="pill pill-good">DCR</span> : <span className="muted">Not DCR</span>}</dd></>}
+            {(i.warranty_product_years > 0 || i.warranty_performance_years > 0) && <><dt>Warranty</dt><dd>{i.warranty_product_years ? `${i.warranty_product_years} years product` : ""}
+              {i.warranty_performance_years ? `${i.warranty_product_years ? ", " : ""}${i.warranty_performance_years} years performance` : ""}<span className="sub">From commissioning</span></dd></>}
             <dt>Approved makes</dt><dd>{i.makes.length ? i.makes.join(", ") : <span className="muted">Any make</span>}</dd>
             {i.description && <><dt>Description</dt><dd>{i.description}</dd></>}
             {i.spec && <><dt>Specification</dt><dd className="pre">{i.spec}</dd></>}
@@ -165,6 +169,8 @@ function ItemDialog({ master, item, onClose, onDone }: { master: IM; item: Maste
     gst_rate: item?.gst_rate ?? "18", unit_cost: item?.unit_cost ?? "", serial_tracked: item?.serial_tracked ?? false,
     reorder_level: item?.reorder_level ?? "0", lead_time_days: String(item?.lead_time_days ?? 0), makes: (item?.makes ?? []).join(", "),
     watt_peak: String(item?.watt_peak ?? 0), ac_kw: item?.ac_kw ?? "0", area_m2: item?.area_m2 ?? "0",
+    almm_model: item?.almm_model ?? "", almm_manufacturer: item?.almm_manufacturer ?? "", dcr: item?.dcr ?? false,
+    warranty_product_years: String(item?.warranty_product_years ?? 0), warranty_performance_years: String(item?.warranty_performance_years ?? 0),
   });
   const [error, setError] = useState<string | null>(null);
   const cats = master.categories;
@@ -232,6 +238,26 @@ function ItemDialog({ master, item, onClose, onDone }: { master: IM; item: Maste
               {f.category === "module" && Field({ k: "watt_peak", label: "Watt peak", inputMode: "numeric" })}
               {f.category === "module" && Field({ k: "area_m2", label: "Area (m²)", inputMode: "decimal" })}
               {f.category === "inverter" && Field({ k: "ac_kw", label: "AC output (kW)", inputMode: "decimal" })}
+            </div>
+            {f.category === "module" && (
+              <>
+                <h3 className="vd-section">ALMM and DCR</h3>
+                <div className="form-grid">
+                  {Field({ k: "almm_model", label: "ALMM model number", hint: "As listed on ALMM List-I" })}
+                  {Field({ k: "almm_manufacturer", label: "ALMM manufacturer" })}
+                  <label className="tick-row field-wide"><input type="checkbox" checked={f.dcr} onChange={(e) => setF({ ...f, dcr: e.target.checked })} />
+                    <span>DCR panel<span className="sub">Made with cells from ALMM List-II. Only DCR panels can go to net-metering, open access and PM Surya Ghar projects. Tick it only when the maker's DCR declaration covers this model.</span></span></label>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {f.item_type !== "service" && (
+          <>
+            <h3 className="vd-section">Maker's warranty</h3>
+            <div className="form-grid">
+              {Field({ k: "warranty_product_years", label: "Product warranty (years)", inputMode: "numeric", hint: "From the project's commissioning date" })}
+              {f.category === "module" && Field({ k: "warranty_performance_years", label: "Performance warranty (years)", inputMode: "numeric" })}
             </div>
           </>
         )}

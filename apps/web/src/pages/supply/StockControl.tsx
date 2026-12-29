@@ -400,7 +400,7 @@ export function SiteStockPage() {
                         <button className="btn" onClick={() => setDialog("return")} disabled={!d.sheet.length}>Return to store</button>
                         <button className="btn" onClick={() => setDialog("transfer")} disabled={!d.sheet.length}>Send to another site</button></div> : undefined}>
       <Notice text={notice} onClose={() => setNotice(null)} />
-      <p><Link to={`/app/procurement/projects/${code}`}>Project buying</Link> · <Link to="/app/procurement/sites">All sites</Link></p>
+      <p><Link to={`/app/procurement/projects/${code}`}>Project buying</Link> · <Link to={`/app/procurement/sites/${code}/solar`}>Solar records: DCR, as-built, warranty</Link> · <Link to="/app/procurement/sites">All sites</Link></p>
       <section className="panel" aria-labelledby="rec-h">
         <div className="panel-head"><h2 id="rec-h">Site reconciliation</h2><span className="aside">{d.last_counted ? `Last counted ${date(d.last_counted)}` : "Not counted yet"}</span></div>
         <div className="panel-body">

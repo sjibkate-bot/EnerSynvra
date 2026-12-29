@@ -26,6 +26,7 @@ const TABS = [
   { to: "/app/procurement/issue-requests", label: "Issue requests" },
   { to: "/app/procurement/sites", label: "Sites" },
   { to: "/app/procurement/stock-control", label: "Stock control" },
+  { to: "/app/procurement/solar", label: "Serials and warranty" },
   { to: "/app/procurement/ledger", label: "Ledger" },
   { to: "/app/procurement/bills", label: "Bills" },
   { to: "/app/procurement/vendors", label: "Vendors" },

@@ -299,7 +299,7 @@ def record_consumption(s: Session, code: str, body: dict[str, Any], email: str) 
         if qty > st["qty"]:
             raise ProcError(f"{st['name']}: only {_qty(st['qty'])} {st['unit']} is at the site.")
         sns: list[str] = []
-        if st["item_code"] in tracked and (raw.get("serials") or here.get(st["item_code"])):
+        if raw.get("serials") or (st["item_code"] in tracked and here.get(st["item_code"])):
             sns = _pick_serials(raw.get("serials"), qty, here.get(st["item_code"], []), st["name"], "site")
         value = st["value"] if qty == st["qty"] else (qty * st["rate"]).quantize(CENT, ROUND_HALF_UP)
         lines.append({"item_code": st["item_code"], "name": st["name"], "category": st["category"], "unit": st["unit"],
@@ -404,7 +404,7 @@ def record_count(s: Session, poster: docs.Poster, loc: str, body: dict[str, Any]
                 raise ProcError(f"{b['name']} moved on {last.on_date.isoformat()}, after the count date. Date the count on or after "
                                 "the last movement, so it is compared with the right book quantity.")
         serials: list[str] = []
-        if it and it.serial_tracked and diff < 0 and here.get(code):
+        if diff < 0 and here.get(code) and (it and it.serial_tracked or raw.get("missing")):
             serials = _pick_serials(raw.get("missing"), -diff, here.get(code, []), f"{b['name']}: missing units", loc_label(loc))
         elif it and it.serial_tracked and diff > 0:
             serials = _serials(raw.get("found"))
@@ -493,13 +493,16 @@ def move_from_site(s: Session, poster: docs.Poster, code: str, body: dict[str, A
         if qty > st["qty"]:
             raise ProcError(f"{st['name']}: only {_qty(st['qty'])} {st['unit']} is at the site.")
         sns: list[str] = []
-        if st["item_code"] in tracked and (raw.get("serials") or here.get(st["item_code"])):
+        if raw.get("serials") or (st["item_code"] in tracked and here.get(st["item_code"])):
             sns = _pick_serials(raw.get("serials"), qty, here.get(st["item_code"], []), st["name"], "site")
         value = st["value"] if qty == st["qty"] else (qty * st["rate"]).quantize(CENT, ROUND_HALF_UP)
         lines.append({"item_code": st["item_code"], "name": st["name"], "category": st["category"], "unit": st["unit"],
                       "qty": _qty(qty), "rate": _money(st["rate"]), "value": _money(value), "serials": sns})
     if not lines:
         raise ProcError("Enter the quantity for at least one item.")
+    if dest is not None:
+        from .solar import check_dcr
+        check_dcr(s, dest.code, lines)
     total = sum((Decimal(x["value"]) for x in lines), Decimal(0))
     kind = "return" if dest is None else "transfer"
     number = next_number(s, "RET" if dest is None else "TRF")

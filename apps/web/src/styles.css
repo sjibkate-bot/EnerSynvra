@@ -1629,3 +1629,28 @@ select { max-width: 100%; }
 table.recon td, table.recon th { white-space: nowrap; }
 table.recon td:first-child { white-space: normal; min-width: 180px; }
 .serial-in { margin-top: 6px; width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); font: inherit; }
+
+/* Solar records */
+.export-pick { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.export-pick select { height: 32px; }
+.import-box { margin-bottom: 16px; }
+.import-result { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-s); }
+.scan-input { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.scan-input input { flex: 1 1 220px; height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); font: inherit; font-variant-numeric: tabular-nums; }
+.scan-video { width: 100%; max-height: 60vh; background: #000; border-radius: var(--radius-s); }
+.scan-bar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-2, transparent); }
+.scan-bar .scan-input { flex: 1 1 320px; }
+.ab-inverter { margin-top: 12px; }
+.ab-string { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-s); margin: 6px 0; }
+.ab-string.ab-active { border-color: var(--canopy); box-shadow: 0 0 0 2px rgba(22, 128, 61, .12); }
+.ab-string-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ab-size input { width: 52px; height: 28px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); font: inherit; }
+.ab-slots { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; }
+.ab-slots li { position: relative; padding: 6px 22px 6px 8px; border-radius: var(--radius-s); font-size: var(--t-s); font-variant-numeric: tabular-nums; border: 1px solid var(--line); min-height: 34px; }
+.ab-filled { background: rgba(22, 128, 61, .07); }
+.ab-empty { color: var(--muted, #888); border-style: dashed !important; }
+.ab-pos { display: inline-block; min-width: 18px; color: var(--muted, #888); font-size: 11px; }
+.ab-pmax { display: block; font-size: 11px; color: var(--muted, #888); }
+.ab-x { position: absolute; top: 2px; right: 4px; border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; color: var(--muted, #888); }
+.serial-card { margin-top: 10px; }
+.format-group { margin-bottom: 10px; }

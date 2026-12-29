@@ -55,7 +55,8 @@ CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9\-_/.]{1,29}$")
 HSN_RE = re.compile(r"^[0-9]{4}([0-9]{2}){0,2}$")
 GST_RATES = (Decimal(0), Decimal("0.25"), Decimal(3), Decimal(5), Decimal(12), Decimal(18), Decimal(28), Decimal(40))
 FIELDS = ("name", "description", "spec", "category", "item_type", "unit", "purchase_unit", "purchase_factor", "hsn", "gst_rate",
-          "unit_cost", "serial_tracked", "reorder_level", "lead_time_days", "makes", "make", "watt_peak", "ac_kw", "area_m2")
+          "unit_cost", "serial_tracked", "reorder_level", "lead_time_days", "makes", "make", "watt_peak", "ac_kw", "area_m2",
+          "almm_model", "almm_manufacturer", "dcr", "warranty_product_years", "warranty_performance_years")
 
 
 def categories(s: Session) -> dict[str, dict[str, Any]]:
@@ -154,7 +155,30 @@ def _clean(s: Session, body: dict[str, Any], old: Any | None) -> dict[str, Any]:
             "lead_time_days": lead, "makes": makes, "make": " ".join(str(body.get("make", old.make if old else "")).split())[:80],
             "watt_peak": int(_dec(body.get("watt_peak", old.watt_peak if old else 0), "Watt peak", places=0)) if cat == "module" else 0,
             "ac_kw": _dec(body.get("ac_kw", old.ac_kw if old else 0), "AC kW", places=2) if cat == "inverter" else Decimal(0),
-            "area_m2": _dec(body.get("area_m2", old.area_m2 if old else 0), "Area", places=3) if cat == "module" else Decimal(0)}
+            "area_m2": _dec(body.get("area_m2", old.area_m2 if old else 0), "Area", places=3) if cat == "module" else Decimal(0),
+            **_solar(body, old, cat)}
+
+
+def _years(v: Any, what: str) -> int:
+    try:
+        n = int(Decimal(str(v or 0)))
+    except Exception:
+        raise ProcError(f"{what}: enter whole years.") from None
+    if not 0 <= n <= 50:
+        raise ProcError(f"{what}: 0 to 50 years.")
+    return n
+
+
+def _solar(body: dict[str, Any], old: Any | None, cat: str) -> dict[str, Any]:
+    """ALMM listing and DCR for panels; warranty years for anything that carries a maker's warranty."""
+    def g(k: str, d: Any) -> Any:
+        return body.get(k, getattr(old, k) if old else d)
+    module = cat == "module"
+    return {"almm_model": " ".join(str(g("almm_model", "")).split())[:80] if module else "",
+            "almm_manufacturer": " ".join(str(g("almm_manufacturer", "")).split())[:120] if module else "",
+            "dcr": bool(g("dcr", False)) if module else False,
+            "warranty_product_years": _years(g("warranty_product_years", 0), "Product warranty"),
+            "warranty_performance_years": _years(g("warranty_performance_years", 0), "Performance warranty") if module else 0}
 
 
 def _log(s: Session, code: str, action: str, changes: dict[str, Any], email: str) -> None:
@@ -178,10 +202,11 @@ def create(s: Session, body: dict[str, Any], email: str, action: str = "created"
     v = _clean(s, body, None)
     s.execute(text(
         "INSERT INTO items (tenant_id, code, name, description, spec, category, item_type, unit, purchase_unit, purchase_factor, hsn, "
-        "gst_rate, unit_cost, serial_tracked, reorder_level, lead_time_days, makes, make, watt_peak, ac_kw, area_m2, updated_by) VALUES "
+        "gst_rate, unit_cost, serial_tracked, reorder_level, lead_time_days, makes, make, watt_peak, ac_kw, area_m2, almm_model, "
+        "almm_manufacturer, dcr, warranty_product_years, warranty_performance_years, updated_by) VALUES "
         "(current_setting('app.tenant_id')::uuid, :code, :name, :description, :spec, :category, :item_type, :unit, :purchase_unit, "
         ":purchase_factor, :hsn, :gst_rate, :unit_cost, :serial_tracked, :reorder_level, :lead_time_days, CAST(:makes AS jsonb), :make, "
-        ":watt_peak, :ac_kw, :area_m2, :by)"), {**v, "code": code, "makes": json.dumps(v["makes"]), "by": email})
+        ":watt_peak, :ac_kw, :area_m2, :almm_model, :almm_manufacturer, :dcr, :warranty_product_years, :warranty_performance_years, :by)"), {**v, "code": code, "makes": json.dumps(v["makes"]), "by": email})
     _log(s, code, action, {k: [None, _fmt(val)] for k, val in v.items() if val not in ("", [], 0, Decimal(0), False)}, email)
     return item(s, code)
 
@@ -200,7 +225,9 @@ def update(s: Session, code: str, body: dict[str, Any], email: str) -> dict[str,
         "UPDATE items SET name = :name, description = :description, spec = :spec, category = :category, item_type = :item_type, "
         "unit = :unit, purchase_unit = :purchase_unit, purchase_factor = :purchase_factor, hsn = :hsn, gst_rate = :gst_rate, "
         "unit_cost = :unit_cost, serial_tracked = :serial_tracked, reorder_level = :reorder_level, lead_time_days = :lead_time_days, "
-        "makes = CAST(:makes AS jsonb), make = :make, watt_peak = :watt_peak, ac_kw = :ac_kw, area_m2 = :area_m2, updated_at = now(), "
+        "makes = CAST(:makes AS jsonb), make = :make, watt_peak = :watt_peak, ac_kw = :ac_kw, area_m2 = :area_m2, "
+        "almm_model = :almm_model, almm_manufacturer = :almm_manufacturer, dcr = :dcr, warranty_product_years = :warranty_product_years, "
+        "warranty_performance_years = :warranty_performance_years, updated_at = now(), "
         "updated_by = :by WHERE code = :code"), {**v, "code": code, "makes": json.dumps(v["makes"]), "by": email})
     _log(s, code, "changed", changes, email)
     return item(s, code)
@@ -245,6 +272,8 @@ def _row(r: Any, cats: dict[str, dict[str, Any]], rates: dict[str, list[dict[str
             "purchase_factor": _fmt(r.purchase_factor), "hsn": r.hsn, "gst_rate": _fmt(r.gst_rate), "unit_cost": f"{r.unit_cost:.2f}",
             "serial_tracked": r.serial_tracked, "reorder_level": _fmt(r.reorder_level), "lead_time_days": r.lead_time_days,
             "makes": r.makes or [], "make": r.make, "watt_peak": r.watt_peak, "ac_kw": _fmt(r.ac_kw), "area_m2": _fmt(r.area_m2),
+            "almm_model": r.almm_model, "almm_manufacturer": r.almm_manufacturer, "dcr": r.dcr,
+            "warranty_product_years": r.warranty_product_years, "warranty_performance_years": r.warranty_performance_years,
             "active": r.active, "in_store": _fmt(on_hand),
             "below_reorder": r.item_type == "stock" and r.reorder_level > 0 and on_hand < r.reorder_level,
             "last_rates": rates.get(r.code, []), "updated_at": r.updated_at.isoformat()}
@@ -283,7 +312,9 @@ def lookup(s: Session, codes: list[str]) -> dict[str, Any]:
 COLUMNS = [("code", "Item code"), ("name", "Name"), ("category", "Category"), ("item_type", "Type"), ("unit", "Unit"),
            ("purchase_unit", "Purchase unit"), ("purchase_factor", "Units per purchase unit"), ("hsn", "HSN or SAC"),
            ("gst_rate", "GST %"), ("unit_cost", "Standard cost"), ("serial_tracked", "Serial numbers"), ("reorder_level", "Reorder level"),
-           ("lead_time_days", "Lead time (days)"), ("makes", "Approved makes"), ("description", "Description")]
+           ("lead_time_days", "Lead time (days)"), ("makes", "Approved makes"), ("description", "Description"),
+           ("almm_model", "ALMM model"), ("almm_manufacturer", "ALMM manufacturer"), ("dcr", "DCR"),
+           ("warranty_product_years", "Product warranty (years)"), ("warranty_performance_years", "Performance warranty (years)")]
 
 
 def import_rows(s: Session, data: bytes, filename: str, email: str, apply: bool) -> dict[str, Any]:
@@ -311,8 +342,9 @@ def import_rows(s: Session, data: bytes, filename: str, email: str, apply: bool)
             body["item_type"] = type_by.get(typ, typ)
         else:
             body.pop("item_type", None)
-        if "serial_tracked" in body:
-            body["serial_tracked"] = str(body["serial_tracked"]).strip().lower() in ("yes", "y", "true", "1")
+        for flag in ("serial_tracked", "dcr"):
+            if flag in body and body[flag] not in (None, ""):
+                body[flag] = str(body[flag]).strip().lower() in ("yes", "y", "true", "1")
         for k in [k for k, v in body.items() if v in (None, "")]:
             body.pop(k)
         action = "update" if code in existing else "create"
@@ -373,5 +405,6 @@ def export_rows(s: Session) -> list[list[Any]]:
         out.append([it["code"], it["name"], cats[it["category"]]["label"] if it["category"] in cats else it["category"],
                     TYPES[it["item_type"]], it["unit"], it["purchase_unit"], it["purchase_factor"], it["hsn"], it["gst_rate"],
                     it["unit_cost"], "Yes" if it["serial_tracked"] else "No", it["reorder_level"], it["lead_time_days"],
-                    ", ".join(it["makes"]), it["description"]])
+                    ", ".join(it["makes"]), it["description"], it["almm_model"], it["almm_manufacturer"], "Yes" if it["dcr"] else "No",
+                    it["warranty_product_years"], it["warranty_performance_years"]])
     return out

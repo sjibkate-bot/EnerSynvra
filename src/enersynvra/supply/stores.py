@@ -200,6 +200,9 @@ def record_receipt(s: Session, poster: docs.Poster, oid: Any, body: dict[str, An
                       "rejected": _qty(rejected), "reject_reason": reason if rejected else "", "serials": serials})
     if not lines:
         raise ProcError("Enter what was received on at least one line.")
+    if location == "site" and o.project_code and not general:
+        from .solar import check_dcr
+        check_dcr(s, o.project_code, [x for x in lines if Decimal(x["accepted"]) > 0])
     value = sum((Decimal(x["accepted"]) * Decimal(x["landed_rate"]) for x in lines), Decimal(0)).quantize(CENT, ROUND_HALF_UP)
     number = next_number(s, "GRN")
     gid: Any = s.execute(text("SELECT gen_random_uuid()")).scalar_one()
@@ -388,6 +391,8 @@ def issue(s: Session, poster: docs.Poster, body: dict[str, Any], email: str) -> 
                       "qty": _qty(qty), "rate": _money(rate), "value": _money(value), "serials": serials})
     if not lines:
         raise ProcError("Add at least one item to issue.")
+    from .solar import check_dcr
+    check_dcr(s, code, lines)
     req = None
     if body.get("request_id"):
         from . import stockctl

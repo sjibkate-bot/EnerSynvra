@@ -171,6 +171,7 @@ export type MasterItem = {
   industry_label: string; item_type: ItemType; type_label: string; unit: string; purchase_unit: string; purchase_factor: string;
   hsn: string; gst_rate: string; unit_cost: string; serial_tracked: boolean; reorder_level: string; lead_time_days: number;
   makes: string[]; make: string; watt_peak: number; ac_kw: string; area_m2: string; active: boolean; in_store: string;
+  almm_model: string; almm_manufacturer: string; dcr: boolean; warranty_product_years: number; warranty_performance_years: number;
   below_reorder: boolean; last_rates: { rate: string; order: string; vendor: string; on: string | null }[]; updated_at: string;
   changes?: { action: string; changes: Record<string, [unknown, unknown]>; by: string; at: string }[]; in_use?: boolean;
 };

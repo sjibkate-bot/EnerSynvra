@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable, TypeVar
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -711,3 +711,186 @@ def materials_from_template(code: str, body: FromTemplateIn, user: Principal = D
         proc.start_from_template(s, code, body.template_id, body.capacity, user.email)
         return project(code, user, s)
     return _run(go)
+
+
+
+# ---- file formats learned from samples -------------------------------------------------------------------------
+
+async def _upload(file: UploadFile) -> bytes:
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(413, "The file is larger than 10 MB.")
+    return data
+
+
+def _xlsx_bytes(data: bytes, name: str) -> Response:
+    safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in name)[:80]
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}.xlsx"'})
+
+
+@router.get("/formats")
+def list_formats(purpose: str | None = None, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import formats
+    return {"catalog": formats.catalog(), "formats": formats.templates(s, purpose)}
+
+
+@router.post("/formats/learn")
+async def learn_format(purpose: str, file: UploadFile, _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import formats
+    data = await _upload(file)
+    return _run(lambda: formats.learn(s, purpose, data, file.filename or ""))
+
+
+@router.post("/formats", status_code=201)
+def save_format(body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import formats
+    return _run(lambda: formats.save(s, body, user.email))
+
+
+@router.put("/formats/{tid}")
+def update_format(tid: UUID, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import formats
+    return _run(lambda: formats.save(s, body, user.email, tid))
+
+
+@router.delete("/formats/{tid}", status_code=204)
+def delete_format(tid: UUID, _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> Response:
+    from ..supply import formats
+    _run(lambda: formats.delete(s, tid))
+    return Response(status_code=204)
+
+
+# ---- solar records: DCR, flash data, as-built, warranty -------------------------------------------------------
+
+@router.get("/solar/projects/{code}")
+def solar_project(code: str, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.project_summary(s, code))
+
+
+@router.put("/solar/projects/{code}")
+def set_solar_project(code: str, body: dict[str, Any], _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.set_project(s, code, body))
+
+
+@router.get("/solar/projects/{code}/dcr")
+def dcr_report(code: str, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.dcr_report(s, code))
+
+
+@router.get("/solar/projects/{code}/dcr.xlsx")
+def dcr_report_file(code: str, format: str | None = None, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> Response:
+    from ..supply import formats, solar
+    def go() -> Response:
+        rep = solar.dcr_report(s, code)
+        return _xlsx_bytes(formats.to_xlsx(s, "dcr_report", rep["rows"], format), f"{code} DCR serials")
+    return _run(go)
+
+
+@router.get("/solar/dcr-declarations")
+def dcr_declarations(_: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> list[dict[str, Any]]:
+    from ..supply import solar
+    return solar.declarations(s)
+
+
+@router.post("/solar/dcr-declarations", status_code=201)
+def add_dcr_declaration(body: dict[str, Any], user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.record_declaration(s, body, user.email))
+
+
+@router.post("/solar/dcr-import")
+async def import_dcr(file: UploadFile, apply: bool = False, format: str | None = None, cert_no: str = Form(""), cert_date: str = Form(""),
+                     module_maker: str = Form(""), cell_maker: str = Form(""), invoice_no: str = Form(""),
+                     user: Principal = Depends(EDIT), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    data = await _upload(file)
+    defaults = {"cert_no": cert_no.strip(), "cert_date": cert_date or None, "module_maker": module_maker, "cell_maker": cell_maker,
+                "invoice_no": invoice_no}
+    return _run(lambda: solar.import_declarations(s, data, file.filename or "", format, defaults, apply, user.email))
+
+
+@router.post("/solar/flash-import")
+async def import_flash(file: UploadFile, apply: bool = False, format: str | None = None, user: Principal = Depends(EDIT),
+                       s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    data = await _upload(file)
+    return _run(lambda: solar.import_flash(s, data, file.filename or "", format, apply, user.email))
+
+
+@router.get("/solar/projects/{code}/asbuilt")
+def asbuilt(code: str, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.layout(s, code))
+
+
+@router.post("/solar/projects/{code}/asbuilt/layout")
+def asbuilt_layout(code: str, body: dict[str, Any], _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.generate(s, code, body))
+
+
+@router.put("/solar/projects/{code}/asbuilt/strings/{sid}")
+def asbuilt_string(code: str, sid: str, body: dict[str, Any], _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.set_string(s, code, sid, body))
+
+
+@router.post("/solar/projects/{code}/asbuilt/modules", status_code=201)
+def asbuilt_place(code: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.place_modules(s, code, body, user.email))
+
+
+@router.delete("/solar/projects/{code}/asbuilt/strings/{sid}/positions/{position}")
+def asbuilt_remove(code: str, sid: str, position: int, _: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.remove_module(s, code, sid, position))
+
+
+@router.post("/solar/projects/{code}/asbuilt/inverters", status_code=201)
+def asbuilt_inverter(code: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.place_inverter(s, code, body, user.email))
+
+
+@router.get("/solar/projects/{code}/asbuilt.xlsx")
+def asbuilt_file(code: str, format: str | None = None, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> Response:
+    from ..supply import formats, solar
+    return _run(lambda: _xlsx_bytes(formats.to_xlsx(s, "asbuilt", solar.asbuilt_rows(s, code), format), f"{code} as-built"))
+
+
+@router.get("/solar/warranty")
+def warranty(project: str | None = None, status: str | None = None, _: Principal = Depends(_can_see_project),
+             s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return {**solar.register(s, project, status), "claims": solar.claims(s), "statuses": solar.CLAIM_STATUS}
+
+
+@router.get("/solar/warranty.xlsx")
+def warranty_file(project: str | None = None, status: str | None = None, format: str | None = None,
+                  _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> Response:
+    from ..supply import formats, solar
+    return _run(lambda: _xlsx_bytes(formats.to_xlsx(s, "warranty_register", solar.register(s, project, status)["rows"], format),
+                                    f"Warranty register{' ' + project if project else ''}"))
+
+
+@router.get("/solar/serials/{serial}")
+def serial_card(serial: str, _: Principal = Depends(_can_see_project), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.serial_card(s, serial))
+
+
+@router.post("/solar/claims", status_code=201)
+def raise_claim(body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.raise_claim(s, body, user.email))
+
+
+@router.post("/solar/claims/{cid}")
+def update_claim(cid: str, body: dict[str, Any], user: Principal = Depends(_site_or_store), s: Session = Depends(tenant_db)) -> dict[str, Any]:
+    from ..supply import solar
+    return _run(lambda: solar.update_claim(s, cid, body, user.email))
